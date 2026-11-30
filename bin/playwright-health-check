@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+
+# Make sure a prepared test site can serve its home page before any tests run.
+# Called by `task playwright:prepare`.
+#
+# Usage:
+#   playwright-health-check <url> <user-agent-cookie> <test-id>
+#
+# Redirects are followed, so sites that redirect the home page (for example to
+# a language prefix) pass. They are followed one hop at a time rather than with
+# `curl -L`, so that:
+#
+#   - A redirect to another host fails the check instead of being followed. A
+#     200 from a production or canonical domain says nothing about whether the
+#     test site works.
+#   - The SIMPLETEST_USER_AGENT cookie is never sent to another host. curl
+#     sends a cookie given as `-b name=value` on every hop, whatever the host.
+#   - A redirect loop is reported as one, rather than as the last 3xx status.
+
+set -u
+
+if [ $# -ne 3 ]; then
+  echo "usage: playwright-health-check <url> <user-agent-cookie> <test-id>" >&2
+  exit 64
+fi
+
+url=$1
+ua=$2
+test_id=$3
+max_redirects=5
+
+# Print the host of a URL, lowercased and without any port or credentials.
+host_of() {
+  local rest=${1#*://}
+  rest=${rest%%[/?#]*}
+  rest=${rest##*@}
+  rest=${rest%:*}
+  printf '%s' "${rest,,}"
+}
+
+fail() {
+  (
+    echo "The test site $test_id is not working: $1"
+    shift
+    printf '%s\n' "$@"
+  ) >&2
+  exit 1
+}
+
+site_host=$(host_of "$url")
+current=$url
+redirects=0
+
+while true; do
+  curl_exit=0
+  result=$(curl -s -k -b "SIMPLETEST_USER_AGENT=$ua" -o /dev/null \
+    -w '%{http_code} %{redirect_url}' "$current") || curl_exit=$?
+  status=${result%% *}
+  next=${result#* }
+
+  if [ "$status" = "000" ]; then
+    fail "could not connect to $current (curl exit code $curl_exit)." \
+      "Check that the DDEV project is running and that the URL is correct."
+  fi
+
+  # Anything other than a redirect we can follow ends the loop.
+  if [[ $status != 3?? ]] || [ -z "$next" ]; then
+    break
+  fi
+
+  if [ "$(host_of "$next")" != "$site_host" ]; then
+    fail "$current redirected to $next, which is not on $site_host." \
+      "The health check only follows redirects within the test site." \
+      "Check for a redirect module, a \$base_url override or similar settings that send requests to another domain."
+  fi
+
+  if [ "$redirects" -ge "$max_redirects" ]; then
+    fail "the home page redirected more than $max_redirects times, starting at $url (last redirect: $current to $next)." \
+      "This is likely a redirect loop. Check language negotiation, path aliases and redirect settings."
+  fi
+
+  redirects=$((redirects + 1))
+  current=$next
+done
+
+if [ "$status" != "200" ]; then
+  echo "The test site $test_id is not working as it returned HTTP status $status for $current." >&2
+  echo "Likely your code changes are causing an exception to be thrown." >&2
+  echo "Test by reinstalling the base site and ensuring the home page loads." >&2
+  exit 1
+fi
