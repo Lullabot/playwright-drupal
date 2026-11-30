@@ -20,6 +20,9 @@ mkdir -p test/playwright
 ddev exec -- npx create-playwright@latest --lang=TypeScript --quiet test/playwright --no-browsers
 ```
 
+!!! note "Using a different folder"
+    These steps use `test/playwright`, but the suite can live in any folder, such as `tests/playwright`. Use your folder in place of `test/playwright` throughout these steps, including the `Taskfile.yml` include and the `settings.php` include path.
+
 ## Install Playwright Dependencies
 
 This command will build a web image that contains the browsers we omitted above. Building this way allows for much faster startup times for environments that don't need Playwright, and also allows for caching of large downloads.
