@@ -23,6 +23,21 @@ vars:
         fi
       done
       printf 'env'
+
+  # Checks that a prepared test site serves its home page. See
+  # bin/playwright-health-check. Empty if the script cannot be found, in which
+  # case playwright:prepare skips the check with a warning.
+  HEALTH_CHECK:
+    sh: |
+      for candidate in \
+        "{{ .TASKFILE_DIR }}/../bin/playwright-health-check" \
+        "test/playwright/node_modules/@lullabot/playwright-drupal/bin/playwright-health-check" \
+        "node_modules/@lullabot/playwright-drupal/bin/playwright-health-check"; do
+        if [ -x "$candidate" ]; then
+          printf '%s' "$candidate"
+          exit 0
+        fi
+      done
 tasks:
   run:
     desc: "Runs playwright functional tests."
@@ -170,13 +185,12 @@ tasks:
         # step. However, these steps would also be run on a first page load by a
         # test, so we may as well add this early check to make sure the test
         # site is working.
-        curl -s -k -b SIMPLETEST_USER_AGENT=$UA $DDEV_PRIMARY_URL/core/rebuild.php > /dev/null
-        STATUS=$(curl -s -k -b SIMPLETEST_USER_AGENT=$UA -w "%{http_code}\n" -o /dev/null $DDEV_PRIMARY_URL)
-        if [[ $STATUS != "200" ]]; then
-          (echo "The test site {{ shellQuote .test_id }} is not working as it returned HTTP status $STATUS.";
-          echo "Likely your code changes are causing an exception to be thrown.";
-          echo "Test by reinstalling the base site and ensuring the home page loads.";) >&2
-          exit 1
+        curl -s -k -b "SIMPLETEST_USER_AGENT=$UA" "$DDEV_PRIMARY_URL/core/rebuild.php" > /dev/null
+        HEALTH_CHECK={{ shellQuote .HEALTH_CHECK }}
+        if [[ -n $HEALTH_CHECK ]]; then
+          "$HEALTH_CHECK" "$DDEV_PRIMARY_URL" "$UA" {{ shellQuote .test_id }} || exit 1
+        else
+          echo "playwright-health-check was not found, so the test site {{ shellQuote .test_id }} was not checked before running tests." >&2
         fi
 
         set +e
