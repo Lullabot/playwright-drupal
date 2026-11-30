@@ -2,9 +2,10 @@
 
 # health-check.bats — Unit tests for bin/playwright-health-check.
 #
-# Like mutex.bats, these need neither DDEV nor Docker. A small Python server
-# (health-check-server.py) stands in for the test site, and logs every request
-# so the tests can see which hosts were contacted and with which cookies.
+# Like mutex.bats, these need neither DDEV nor Docker. A small Node server
+# (health-check-server.mjs) stands in for the test site, and logs every
+# request so the tests can see which hosts were contacted and with which
+# cookies.
 
 setup_file() {
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
@@ -12,7 +13,7 @@ setup_file() {
 
   export PORT_FILE="$BATS_FILE_TMPDIR/port"
   export REQUEST_LOG="$BATS_FILE_TMPDIR/requests.log"
-  python3 "$TEST_DIR/health-check-server.py" "$PORT_FILE" "$REQUEST_LOG" 3>&- &
+  node "$TEST_DIR/health-check-server.mjs" "$PORT_FILE" "$REQUEST_LOG" 3>&- &
   echo $! >"$BATS_FILE_TMPDIR/server.pid"
 
   local waited=0
