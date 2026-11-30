@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.1.1...playwright-drupal-2.2.0) (2026-11-30)
+
+
+### Features
+
+* locate the suite from the package's own location instead of test/playwright ([66494b1](https://github.com/Lullabot/playwright-drupal/commit/66494b165d387524d165e68bbc401ab23103c9ac)), closes [#456](https://github.com/Lullabot/playwright-drupal/issues/456)
+
+
+### Bug Fixes
+
+* **tasks:** follow redirects in the prepare health check ([#455](https://github.com/Lullabot/playwright-drupal/issues/455)) ([914707c](https://github.com/Lullabot/playwright-drupal/commit/914707c1d09748a087e7d5c0b3614bb661472c01))
+
 ## [2.1.1](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.1.0...playwright-drupal-2.1.1) (2026-11-17)
 
 
