@@ -1531,6 +1531,10 @@
 <div class="language-console highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="go">mkdir -p test/playwright</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="go">ddev exec -- npx create-playwright@latest --lang=TypeScript --quiet test/playwright --no-browsers</span>
 </span></code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">Using a different folder</p>
+<p>These steps use <code>test/playwright</code>, but the suite can live in any folder, such as <code>tests/playwright</code>. Use your folder in place of <code>test/playwright</code> throughout these steps, including the <code>Taskfile.yml</code> include and the <code>settings.php</code> include path.</p>
+</div>
 <h2 id="install-playwright-dependencies">Install Playwright Dependencies</h2>
 <p>This command will build a web image that contains the browsers we omitted above. Building this way allows for much faster startup times for environments that don't need Playwright, and also allows for caching of large downloads.</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="go">ddev install-playwright</span>
