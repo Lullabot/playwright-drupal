@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.2.0...playwright-drupal-2.3.0) (2026-12-07)
+
+
+### Features
+
+* **tasks:** support custom site path in playwright:prepare ([#465](https://github.com/Lullabot/playwright-drupal/issues/465)) ([a0eb004](https://github.com/Lullabot/playwright-drupal/commit/a0eb00445d3d005fa1056a5a7587a188d769568e))
+
 ## [2.2.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.1.1...playwright-drupal-2.2.0) (2026-11-30)
 
 
