@@ -1,5 +1,8 @@
-import { test, expect } from "@playwright/test";
-import { checkAccessibleNames } from "@lullabot/playwright-testing";
+import { test, expect, type Page } from "@playwright/test";
+import {
+  checkAccessibleNames,
+  collectAccessibleNameFindings,
+} from "@lullabot/playwright-testing";
 import { load } from "./fixtures";
 
 test("checkAccessibleNames passes a clean page without a baseline file", async ({
@@ -16,5 +19,121 @@ test("checkAccessibleNames passes a clean page without a baseline file", async (
     type: "Accessibility",
     description:
       "Accessible names check: no findings; no baseline file required",
+  });
+});
+
+const visuallyHidden =
+  "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+
+test.describe("duplicate-link-name", () => {
+  test("two same-named links to different URLs give one finding", async ({
+    page,
+  }) => {
+    await load(
+      page,
+      `<main>
+         <a id="one" href="/one">Read more</a>
+         <a id="two" href="/two"> read
+           MORE </a>
+       </main>`,
+    );
+
+    const findings = await collectAccessibleNameFindings(page);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe("duplicate-link-name");
+    expect(findings[0].targets).toEqual(["#one", "#two"]);
+    expect(findings[0].description).toContain("2 different URLs");
+  });
+
+  test("names computed with hidden text, aria-label and aria-labelledby", async ({
+    page,
+  }) => {
+    await load(
+      page,
+      `<main>
+         <a href="/one">Read more<span style="${visuallyHidden}"> about cats</span></a>
+         <a href="/two">Read more<span style="${visuallyHidden}"> about dogs</span></a>
+         <a href="/three" aria-label="Read more about birds">Read more</a>
+         <span id="fish" hidden>Read more about fish</span>
+         <a href="/four" aria-labelledby="fish">Read more</a>
+         <a id="same" href="/five" aria-label="Same name">Click</a>
+         <span id="same-label">Same name</span>
+         <a id="same-2" href="/six" aria-labelledby="same-label">Here</a>
+       </main>`,
+    );
+
+    const findings = await collectAccessibleNameFindings(page);
+
+    // Only the aria-label / aria-labelledby pair shares a computed name.
+    expect(findings).toHaveLength(1);
+    expect(findings[0].targets).toEqual(["#same", "#same-2"]);
+  });
+
+  // Served from a real URL so in-page anchors resolve against document.URL.
+  async function serve(page: Page, html: string): Promise<void> {
+    await page.route("https://example.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en"><head><title>Fixture</title></head><body>${html}</body></html>`,
+      }),
+    );
+    await page.goto("https://example.test/page#intro");
+  }
+
+  test("same URL, or same-page anchors, is not a finding", async ({ page }) => {
+    await serve(
+      page,
+      `<main id="main">
+         <a href="/one">Details</a>
+         <a href="https://example.test/one">Details</a>
+         <a href="#top">Back to top</a>
+         <a href="#main">Back to top</a>
+         <a href="/page">Back to top</a>
+       </main>`,
+    );
+
+    expect(await collectAccessibleNameFindings(page)).toEqual([]);
+  });
+
+  test("other-page links differing only by fragment are a finding", async ({
+    page,
+  }) => {
+    await serve(
+      page,
+      `<main>
+         <a id="q1" href="/faq#q1">Answer</a>
+         <a id="q2" href="/faq#q2">Answer</a>
+       </main>`,
+    );
+
+    const findings = await collectAccessibleNameFindings(page);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].targets).toEqual(["#q1", "#q2"]);
+  });
+
+  test("skips empty-named, hidden, inert and excluded links", async ({
+    page,
+  }) => {
+    await load(
+      page,
+      `<main>
+         <a id="visible" href="/one">Read more</a>
+         <a href="/two" style="display:none">Read more</a>
+         <a href="/three" style="visibility:hidden">Read more</a>
+         <div aria-hidden="true"><a href="/four" tabindex="-1">Read more</a></div>
+         <div inert><a href="/five">Read more</a></div>
+         <a href="/six"></a>
+         <a href="/seven"><img src="data:," alt=""></a>
+         <div class="teaser"><a id="teaser" href="/eight">Read more</a></div>
+       </main>`,
+    );
+
+    const findings = await collectAccessibleNameFindings(page);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].targets).toEqual(["#visible", "#teaser"]);
+    expect(
+      await collectAccessibleNameFindings(page, { exclude: [".teaser"] }),
+    ).toEqual([]);
   });
 });

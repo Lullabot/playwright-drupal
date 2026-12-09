@@ -3,8 +3,13 @@ import type { AccessibilityBaseline } from "./accessibility-baseline.js";
 import {
   assertCheckFindings,
   CHECK_LABELS,
+  ensureAxe,
   type CheckFinding,
 } from "./internal/a11y-check-findings.js";
+import {
+  findDuplicateLinkNames,
+  type CollectedLink,
+} from "./internal/duplicate-link-names.js";
 
 /** Options for `checkAccessibleNames()` and `collectAccessibleNameFindings()`. */
 export interface AccessibleNamesOptions {
@@ -37,13 +42,66 @@ export async function collectAccessibleNameFindings(
 ): Promise<AccessibleNameFinding[]> {
   const findings: AccessibleNameFinding[] = [];
 
-  // Extension point: each accessible-name collector appends its findings
-  // here, honouring `options.exclude`. Until the first one lands, the page
-  // and options are not read.
-  void page;
-  void options;
+  const { pageUrl, links } = await collectLinks(page, options.exclude ?? []);
+  findings.push(...findDuplicateLinkNames(links, pageUrl));
 
   return findings;
+}
+
+/**
+ * Collect every link a screen reader user can reach, with its computed
+ * accessible name and absolute URL, plus the page's own URL (`document.URL`,
+ * used to recognise in-page anchors), in one round-trip.
+ *
+ * Names come from axe-core's `axe.commons.text.accessibleText()` rather
+ * than Playwright's accessibility snapshot: axe is already injected for
+ * selector generation, the result is identical across browsers and
+ * Playwright versions (including the 1.50 peer minimum), and it follows the
+ * accessible name computation (`aria-labelledby`, `aria-label`, visually
+ * hidden text). Visibility uses `axe.commons.dom.isVisibleToScreenReaders()`,
+ * which rejects `display: none`, `visibility: hidden`, `hidden`, an
+ * `aria-hidden` subtree, and `inert` (including content outside an open
+ * modal dialog). Links matching `exclude` are dropped before anything else.
+ */
+async function collectLinks(
+  page: Page,
+  exclude: readonly string[],
+): Promise<{ pageUrl: string; links: CollectedLink[] }> {
+  await ensureAxe(page);
+  return page.locator("a[href]").evaluateAll((links, exclude) => {
+    const axeGlobal = (window as any).axe;
+    // Same tree ownership rule as generateSelectors(): set up axe's
+    // flattened tree unless a run is in progress, and leave axe as found.
+    const ownsTree = !axeGlobal._tree;
+    if (ownsTree) axeGlobal.setup(document);
+    try {
+      const collected = links
+        .filter(
+          (el) =>
+            !exclude.some((selector) => el.closest(selector) !== null) &&
+            axeGlobal.commons.dom.isVisibleToScreenReaders(el),
+        )
+        .map((el) => {
+          const raw = el.getAttribute("href") ?? "";
+          let href: string;
+          try {
+            href = new URL(raw, document.baseURI).href;
+          } catch {
+            // Unresolvable against the base (e.g. about:blank): compare as
+            // written.
+            href = raw;
+          }
+          return {
+            selector: axeGlobal.utils.getSelector(el) as string,
+            name: axeGlobal.commons.text.accessibleText(el) as string,
+            href,
+          };
+        });
+      return { pageUrl: document.URL, links: collected };
+    } finally {
+      if (ownsTree) axeGlobal.teardown();
+    }
+  }, exclude);
 }
 
 /**
