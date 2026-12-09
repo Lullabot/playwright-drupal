@@ -19,9 +19,9 @@ Document the accessible-names check and the upgrade path for the new major versi
 - `github-cli`: push, PR, CI.
 
 ## Acceptance Criteria
-- [ ] `packages/playwright-testing/docs/accessibility.md` has: an "Accessible names" section (what it detects, rule ID `duplicate-link-name`; a note that Label in Name (WCAG 2.5.3, axe `label-content-name-mismatch`) is reported by the existing WCAG scan since axe-core 4.14 and that the minimum `@axe-core/playwright` is now `^4.14.0`, which can add WCAG findings on upgrade; `accessibleNames: false`, `checkAccessibleNames()`, the `*.a11y-baseline-names.json` file); a note that new-check baseline files are only required when a check has findings (one sentence contrasting with the existing scans); and an "Upgrading to the next major version" section that later PRs extend.
-- [ ] `docs/working-with-tests/accessibility-tests.md` mentions the check for Drupal users; `packages/playwright-testing/README.md` lists it.
-- [ ] `npm run docs:build` passes (strict).
+- [x] `packages/playwright-testing/docs/accessibility.md` has: an "Accessible names" section (what it detects, rule ID `duplicate-link-name`; a note that Label in Name (WCAG 2.5.3, axe `label-content-name-mismatch`) is reported by the existing WCAG scan since axe-core 4.14 and that the minimum `@axe-core/playwright` is now `^4.14.0`, which can add WCAG findings on upgrade; `accessibleNames: false`, `checkAccessibleNames()`, the `*.a11y-baseline-names.json` file); a note that new-check baseline files are only required when a check has findings (one sentence contrasting with the existing scans); and an "Upgrading to the next major version" section that later PRs extend.
+- [x] `docs/working-with-tests/accessibility-tests.md` mentions the check for Drupal users; `packages/playwright-testing/README.md` lists it.
+- [x] `npm run docs:build` passes (strict).
 - [ ] **User confirmation obtained before pushing/opening the PR.**
 - [ ] `463-2-accessible-names` pushed; draft PR opened with base `463-1-shared-setup` (stacked; GitHub retargets it to the feature branch when PR 1 merges), body referencing #403 and #463, breaking-change note, and the Drupal-exclusion note below.
 - [ ] All required CI checks green, including DDEV integration. If integration shows a false positive caused by Drupal core markup, add a Drupal default exclusion for this check only (honouring `disableDefaultExclusions`) and note it in the PR; otherwise add none.
