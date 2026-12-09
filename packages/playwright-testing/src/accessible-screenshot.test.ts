@@ -91,6 +91,21 @@ vi.mock("./videos", () => ({
 vi.mock("./focus", () => ({ blurActiveElement: mockBlurActiveElement }));
 vi.mock("./hover", () => ({ clearHover: mockClearHover }));
 
+// The additional checks are exercised for real in the browser suite
+// (tests/a11y-checks); here they are mocked so only the wiring is tested.
+const { mockCollectAccessibleNameFindings, mockAssertCheckFindings } =
+  vi.hoisted(() => ({
+    mockCollectAccessibleNameFindings: vi.fn(),
+    mockAssertCheckFindings: vi.fn(),
+  }));
+vi.mock("./accessible-names", () => ({
+  collectAccessibleNameFindings: mockCollectAccessibleNameFindings,
+}));
+vi.mock("./internal/a11y-check-findings", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assertCheckFindings: mockAssertCheckFindings,
+}));
+
 import {
   checkAccessibility,
   takeAccessibleScreenshot,
@@ -425,6 +440,102 @@ describe("checkAccessibility", () => {
     });
 
     expect(mockPage.screenshot).not.toHaveBeenCalled();
+  });
+});
+
+describe("checkAccessibility additional checks", () => {
+  const nameFinding = {
+    rule: "duplicate-link-name",
+    targets: ["footer a"],
+    description: 'Links named "Read more" go to different URLs',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAnalyze.mockResolvedValue(makeAxeResults());
+    mockCollectAccessibleNameFindings.mockResolvedValue([nameFinding]);
+    mockAssertCheckFindings.mockResolvedValue(undefined);
+  });
+
+  it("runs the accessible names check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectAccessibleNameFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+    });
+    expect(mockAssertCheckFindings).toHaveBeenCalledWith(
+      testInfo,
+      "names",
+      "Accessible names check",
+      [nameFinding],
+      undefined,
+      expect.any(Set),
+    );
+  });
+
+  it("skips the accessible names check when accessibleNames is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      accessibleNames: false,
+    });
+
+    expect(mockCollectAccessibleNameFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings).not.toHaveBeenCalled();
+  });
+
+  it("runs the names check before the hard WCAG assertion can fail", async () => {
+    const order: string[] = [];
+    mockAssertCheckFindings.mockImplementationOnce(async () => {
+      order.push("names");
+    });
+    mockExpectHard.mockReturnValueOnce({
+      toMatchSnapshot: vi.fn(() => {
+        order.push("wcag");
+        throw new Error("WCAG violations");
+      }),
+    } as any);
+
+    await expect(
+      checkAccessibility({} as any, makeTestInfo() as any),
+    ).rejects.toThrow("WCAG violations");
+
+    expect(order).toEqual(["names", "wcag"]);
+  });
+
+  it("does not report a shared baseline entry stale when only the names check matched it", async () => {
+    // Real assertion: the collected finding matches the first entry.
+    const actual = await vi.importActual<
+      typeof import("./internal/a11y-check-findings")
+    >("./internal/a11y-check-findings");
+    mockAssertCheckFindings.mockImplementationOnce(actual.assertCheckFindings);
+    const testInfo = makeTestInfo();
+    await checkAccessibility({} as any, testInfo as any, {
+      baseline: [
+        {
+          rule: "duplicate-link-name",
+          targets: ["footer a"],
+          reason: "Known teaser links",
+          willBeFixedIn: "PROJ-1",
+        },
+        {
+          rule: "image-alt",
+          targets: ["img"],
+          reason: "Fixed already",
+          willBeFixedIn: "PROJ-2",
+        },
+      ],
+    });
+
+    const stale = testInfo.annotations.filter(
+      (a) => a.type === "Stale a11y baseline entry",
+    );
+    expect(stale.map((a) => a.description)).toEqual([
+      "image-alt on img — no longer detected",
+    ]);
   });
 });
 

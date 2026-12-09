@@ -26,6 +26,11 @@ import {
   dispatchAssertion,
   normalizeTarget,
 } from "./internal/a11y-dispatch.js";
+import {
+  assertCheckFindings,
+  CHECK_LABELS,
+} from "./internal/a11y-check-findings.js";
+import { collectAccessibleNameFindings } from "./accessible-names.js";
 
 let a11yActionHintShown = false;
 
@@ -210,11 +215,9 @@ export interface AccessibilityOptions {
   screenshotViolations?: boolean;
 
   /**
-   * Run the accessible-name check (Label in Name and duplicate link names).
+   * Run the accessible-name check (see `checkAccessibleNames()`) after the
+   * axe scans. Findings use the `names` baseline kind and honour `exclude`.
    * Default: `true`. Set to `false` to skip it.
-   *
-   * Takes effect once the accessible-name check ships; until then it is
-   * accepted and ignored.
    */
   accessibleNames?: boolean;
 
@@ -248,8 +251,11 @@ export interface AccessibilityOptions {
 /**
  * Run accessibility checks on the current page using axe-core.
  *
- * Runs a best-practice scan (unless bestPracticeMode is 'off') and a WCAG scan,
- * attaching JSON results and asserting on violations via snapshots.
+ * Runs a best-practice scan (unless bestPracticeMode is 'off'), a WCAG scan,
+ * and the accessible names check (unless `accessibleNames` is false),
+ * attaching JSON results and asserting on violations via baselines or
+ * snapshots. The WCAG assertion is hard and runs last, so the soft checks
+ * always report first.
  *
  * @param page The Page fixture from the test.
  * @param testInfo The testInfo object from the test.
@@ -269,6 +275,7 @@ export async function checkAccessibility(
     rules,
     baseline,
     screenshotViolations = true,
+    accessibleNames = true,
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -283,9 +290,15 @@ export async function checkAccessibility(
     testInfo.annotations.push({ type: "@a11y" });
   }
 
-  // An in-code baseline is shared by both scans. Track matches across this
-  // check so that a rule detected by either scan is not reported as stale.
+  // An in-code baseline is shared by every scan and check. Track matches
+  // across this call so that an entry matched by any of them is not reported
+  // as stale.
   const sharedBaselineMatches = new Set<number>();
+
+  // Scan first, assert last: every soft-asserted scan and check runs before
+  // the hard WCAG assertion, so a WCAG failure cannot stop the later checks,
+  // and the WCAG assertion (which reports stale shared baseline entries)
+  // sees the matches of every check.
 
   if (bestPracticeMode !== "off") {
     const bpResults = await runBestPracticeScan(page, testInfo, {
@@ -318,6 +331,30 @@ export async function checkAccessibility(
     await screenshotViolatingElements(page, testInfo, wcagScanResults);
   }
 
+  // ---------------------------------------------------------------------
+  // Additional checks (plan 10, epic #463), in this order, each honouring
+  // its opt-out option and `exclude`, each soft-asserted through
+  // `assertCheckFindings()` with the shared baseline matches:
+  //   1. accessible names  (`accessibleNames`, scan kind "names")
+  //   2. focus states      (`focusStates`,     scan kind "focus-states")
+  //      SEAM: not implemented yet.
+  //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
+  //      because the modal Escape test can close an open dialog.
+  //      SEAM: not implemented yet.
+  // ---------------------------------------------------------------------
+  if (accessibleNames) {
+    const findings = await collectAccessibleNameFindings(page, { exclude });
+    await assertCheckFindings(
+      testInfo,
+      "names",
+      CHECK_LABELS.names,
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  // The hard WCAG assertion runs last; see "Scan first, assert last" above.
   await dispatchAssertion(
     {
       testInfo,
@@ -329,24 +366,6 @@ export async function checkAccessibility(
     baseline,
     sharedBaselineMatches,
   );
-
-  // ---------------------------------------------------------------------
-  // SEAM: additional checks (plan 10, epic #463). Not wired in yet.
-  //
-  // Each check is added here by its own PR, in this order, after the WCAG
-  // scan, honouring its opt-out option and `exclude`:
-  //   1. accessible names  (`accessibleNames`, scan kind "names")
-  //   2. focus states      (`focusStates`,     scan kind "focus-states")
-  //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
-  //      because the modal Escape test can close an open dialog.
-  // Checks report through `assertCheckFindings()` in
-  // `internal/a11y-check-findings.ts`, which asserts with `expect.soft`.
-  //
-  // Caveat for whoever wires these in: the WCAG assertion above is hard and
-  // also reports stale entries of a shared in-code `baseline`. Entries that
-  // only a later check matches would be reported stale there, and a WCAG
-  // failure stops the later checks from running.
-  // ---------------------------------------------------------------------
 }
 
 /**

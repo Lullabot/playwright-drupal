@@ -22,6 +22,7 @@ created: 2026-12-09
 
 | Question | Answer |
 |---|---|
+| **(Decided during execution, Task 5)** Label in Name is already run by the WCAG scan? | axe-core 4.14.0 (Oct 2026, dequelabs/axe-core#5421) made `label-content-name-mismatch` a default rule, so the existing WCAG scan reports it. **Label in Name was removed from the names check**; the names check is duplicate link names only. Minimum `@axe-core/playwright` raised to `^4.14.0` in both packages so every consumer gets Label in Name via the WCAG scan. Upgrade docs must mention that this can add WCAG findings for projects on older axe. |
 | How are the new checks enabled? | **On by default** inside `checkAccessibility()` for every caller. |
 | Backwards compatibility? | Each check gets its own opt-out option (e.g. `{ keyboardTraps: false }`). Released as a **major version** (`feat!:`) with upgrade documentation. No single "legacy" switch. |
 | How do the checks report findings? | Through the existing **on-disk baseline system**, as `rule` + `targets` entries, with a **separate baseline file per new check**. Baseline mode only — never the deprecated snapshot mode. Existing axe snapshots/baselines are untouched. |
@@ -278,9 +279,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 04: Deliver PR 1: shared setup (depends on: 01, 02, 03)
 
-### Phase 4: Accessible Names Core (PR 2)
+### ✅ Phase 4: Accessible Names Core (PR 2)
 **Parallel Tasks:**
-- Task 05: Accessible names module, Label in Name, default-on wiring (depends on: 04)
+- ✔️ Task 05: Accessible names module, Label in Name, default-on wiring (depends on: 04)
 
 ### Phase 5: Duplicate Link Names (PR 2)
 **Parallel Tasks:**

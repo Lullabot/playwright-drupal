@@ -25,6 +25,16 @@ import { dispatchAssertion } from "./a11y-dispatch.js";
 /** Scan kinds produced by the non-axe checks (all use findings-only seeding). */
 export type CheckScanKind = Exclude<ScanKind, "wcag" | "best-practice">;
 
+/**
+ * Label used in annotations and failure messages for each check, shared by
+ * the standalone `check*()` functions and `checkAccessibility()`.
+ */
+export const CHECK_LABELS: Record<CheckScanKind, string> = {
+  names: "Accessible names check",
+  "focus-states": "Focus states check",
+  keyboard: "Keyboard trap check",
+};
+
 /** One problem reported by a check, in the shape baselines match on. */
 export interface CheckFinding {
   /** Rule ID, e.g. `duplicate-link-name`. Matched against baseline `rule`. */
