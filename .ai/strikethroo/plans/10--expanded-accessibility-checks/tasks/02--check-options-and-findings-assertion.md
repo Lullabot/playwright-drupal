@@ -2,7 +2,7 @@
 id: 2
 group: "pr1-shared-setup"
 dependencies: [1]
-status: "pending"
+status: "completed"
 created: 2026-12-09
 skills:
   - typescript
@@ -19,12 +19,12 @@ Add the per-check opt-out options and the shared plumbing every new check will u
 - `vitest`: tests for the adapter and pass-through.
 
 ## Acceptance Criteria
-- [ ] `AccessibilityOptions` gains `accessibleNames?: boolean`, `focusStates?: boolean`, `keyboardTraps?: boolean` (documented as default `true`) and `keyboardTrapIframeExclude?: string[]` (CSS selectors of iframes to skip in the keyboard walk), with JSDoc.
-- [ ] A shared internal helper converts a check's findings (`{ rule, targets[], description, helpUrl? }[]`) into the axe-results shape `dispatchAssertion()` consumes, and runs the assertion for a given new scan kind with `expect.soft`.
-- [ ] A shared helper generates stable CSS selectors for elements using axe-core's selector generation (no new dependency), so targets match `normalizeTarget()` conventions.
-- [ ] `checkAccessibility()` has a clearly marked seam after the WCAG scan where checks will run in the order names → focus states → keyboard (last). No check is called yet.
-- [ ] The Drupal `checkAccessibility()` wrapper (`src/util/accessible-screenshot.ts` / `src/drupal-preset.ts`) passes the new options through unchanged; covered by a test.
-- [ ] `npm run build:all && npm run test:all && npm run lint && npm run format:check` pass, and existing tests are unchanged.
+- [x] `AccessibilityOptions` gains `accessibleNames?: boolean`, `focusStates?: boolean`, `keyboardTraps?: boolean` (documented as default `true`) and `keyboardTrapIframeExclude?: string[]` (CSS selectors of iframes to skip in the keyboard walk), with JSDoc.
+- [x] A shared internal helper converts a check's findings (`{ rule, targets[], description, helpUrl? }[]`) into the axe-results shape `dispatchAssertion()` consumes, and runs the assertion for a given new scan kind with `expect.soft`.
+- [x] A shared helper generates stable CSS selectors for elements using axe-core's selector generation (no new dependency), so targets match `normalizeTarget()` conventions.
+- [x] `checkAccessibility()` has a clearly marked seam after the WCAG scan where checks will run in the order names → focus states → keyboard (last). No check is called yet.
+- [x] The Drupal `checkAccessibility()` wrapper (`src/util/accessible-screenshot.ts` / `src/drupal-preset.ts`) passes the new options through unchanged; covered by a test.
+- [x] `npm run build:all && npm run test:all && npm run lint && npm run format:check` pass, and existing tests are unchanged. (Executed with `test:all` substituted by `npm run test:unit && npm test --workspace=@lullabot/playwright-testing && npm run test:a11y-checks` to avoid the DDEV suite; existing tests changed only their import paths for the moved internal helpers.)
 
 Use your internal Todo tool to track these and keep on track.
 
