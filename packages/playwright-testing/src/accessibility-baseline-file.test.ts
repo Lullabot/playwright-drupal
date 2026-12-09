@@ -7,13 +7,13 @@ import path from "path";
 import {
   baselineFilePath,
   buildSeed,
-  isFindingsOnlyScanKind,
   nextAccessibilityScanCount,
   readBaselineFile,
   resetAccessibilityScanCounts,
   snapshotExists,
   writeBaselineFile,
 } from "./accessibility-baseline-file";
+import { isFindingsOnlyScanKind } from "./internal/a11y-dispatch";
 
 function makeTestInfo(opts: {
   dir: string;

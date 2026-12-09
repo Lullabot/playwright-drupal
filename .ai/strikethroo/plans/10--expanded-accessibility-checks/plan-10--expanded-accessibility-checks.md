@@ -270,9 +270,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 - ✔️ Task 01: Baseline plumbing for new check kinds (findings-only seeding)
 - ✔️ Task 03: Browser fixture test suite
 
-### Phase 2: Shared Options and Adapter (PR 1)
+### ✅ Phase 2: Shared Options and Adapter (PR 1)
 **Parallel Tasks:**
-- Task 02: Check options, findings adapter, Drupal pass-through (depends on: 01)
+- ✔️ Task 02: Check options, findings adapter, Drupal pass-through (depends on: 01)
 
 ### Phase 3: Deliver PR 1
 **Parallel Tasks:**

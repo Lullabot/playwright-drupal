@@ -7,7 +7,7 @@ import type { AccessibilityBaselineEntry } from "./accessibility-baseline.js";
 /**
  * One kind per independently baselined check. `wcag` and `best-practice` are
  * the axe scans; `names`, `focus-states` and `keyboard` are the additional
- * checks, which use findings-only seeding (see `isFindingsOnlyScanKind()`).
+ * checks, which only need a baseline file when they have findings.
  */
 export type ScanKind =
   "wcag" | "best-practice" | "names" | "focus-states" | "keyboard";
@@ -19,16 +19,6 @@ const BASELINE_FILE_SUFFIXES: Record<ScanKind, string> = {
   "focus-states": "a11y-baseline-focus-states",
   keyboard: "a11y-baseline-keyboard",
 };
-
-/**
- * True for check kinds that only need a baseline file when they have
- * findings. For these kinds a missing file plus zero findings passes without
- * writing anything, and the legacy snapshot mode is never used. The original
- * `wcag` and `best-practice` scans keep their always-seed behaviour.
- */
-export function isFindingsOnlyScanKind(scan: ScanKind): boolean {
-  return scan !== "wcag" && scan !== "best-practice";
-}
 
 export interface OnDiskBaselineFile {
   note: string;

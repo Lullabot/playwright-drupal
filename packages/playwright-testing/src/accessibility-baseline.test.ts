@@ -55,7 +55,8 @@ vi.mock("@playwright/test", () => {
   };
 });
 
-import { checkAccessibility, dispatchAssertion } from "./accessible-screenshot";
+import { checkAccessibility } from "./accessible-screenshot";
+import { dispatchAssertion } from "./internal/a11y-dispatch";
 import {
   defineAccessibilityBaseline,
   AccessibilityBaseline,
