@@ -19,7 +19,7 @@ Document the accessible-names check and the upgrade path for the new major versi
 - `github-cli`: push, PR, CI.
 
 ## Acceptance Criteria
-- [ ] `packages/playwright-testing/docs/accessibility.md` has: an "Accessible names" section (what it detects, rule IDs `label-content-name-mismatch` and `duplicate-link-name`, `accessibleNames: false`, `checkAccessibleNames()`, the `*.a11y-baseline-names.json` file); a note that new-check baseline files are only required when a check has findings (one sentence contrasting with the existing scans); and an "Upgrading to the next major version" section that later PRs extend.
+- [ ] `packages/playwright-testing/docs/accessibility.md` has: an "Accessible names" section (what it detects, rule ID `duplicate-link-name`; a note that Label in Name (WCAG 2.5.3, axe `label-content-name-mismatch`) is reported by the existing WCAG scan since axe-core 4.14 and that the minimum `@axe-core/playwright` is now `^4.14.0`, which can add WCAG findings on upgrade; `accessibleNames: false`, `checkAccessibleNames()`, the `*.a11y-baseline-names.json` file); a note that new-check baseline files are only required when a check has findings (one sentence contrasting with the existing scans); and an "Upgrading to the next major version" section that later PRs extend.
 - [ ] `docs/working-with-tests/accessibility-tests.md` mentions the check for Drupal users; `packages/playwright-testing/README.md` lists it.
 - [ ] `npm run docs:build` passes (strict).
 - [ ] **User confirmation obtained before pushing/opening the PR.**

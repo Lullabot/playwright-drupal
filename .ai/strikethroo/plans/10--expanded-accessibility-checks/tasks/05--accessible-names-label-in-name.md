@@ -2,7 +2,7 @@
 id: 5
 group: "pr2-accessible-names"
 dependencies: [4]
-status: "pending"
+status: "completed"
 created: 2026-12-09
 skills:
   - typescript
@@ -19,14 +19,14 @@ Create the accessible-names check with its Label in Name (WCAG 2.5.3) detection,
 - `axe-core`: running only the experimental `label-content-name-mismatch` rule.
 
 ## Acceptance Criteria
-- [ ] Branch `463-2-accessible-names` created from `463-1-shared-setup`.
-- [ ] New module `packages/playwright-testing/src/accessible-names.ts` exports `collectAccessibleNameFindings(page, options)` and `checkAccessibleNames(page, testInfo, options)`; both re-exported from `index.ts`.
-- [ ] Label in Name uses axe with only `label-content-name-mismatch` enabled (verify the exact rule ID against the installed `axe-core` version and its experimental tag), honouring `exclude`; findings keep axe's rule ID.
-- [ ] `checkAccessibility()` calls `checkAccessibleNames()` after the WCAG scan unless `accessibleNames === false`; results go to the `names` baseline kind.
-- [ ] Drupal package exports a thin `checkAccessibleNames()` wrapper applying Drupal option defaults (mirroring its `checkAccessibility()` wrapper).
-- [ ] Browser fixtures: a button whose visible text is not in its accessible name → one finding; a matching label → no finding. Passes in all three browsers via `npm run test:a11y-checks`.
-- [ ] `npm run build:all && npm run test:all && npm run lint && npm run format:check` pass.
-- [ ] The commit enabling the check by default is marked breaking (`feat(a11y)!:` with a `BREAKING CHANGE:` footer explaining the new default and the opt-out).
+- [x] Branch `463-2-accessible-names` created from `463-1-shared-setup`.
+- [x] New module `packages/playwright-testing/src/accessible-names.ts` exports `collectAccessibleNameFindings(page, options)` and `checkAccessibleNames(page, testInfo, options)`; both re-exported from `index.ts`.
+- [x] ~~Label in Name uses axe with only `label-content-name-mismatch` enabled~~ Removed by user decision: in axe-core 4.14 the rule is no longer experimental and is enabled by default (tags `wcag21a`, `wcag253`), so the existing WCAG scan already reports Label in Name. Minimum `@axe-core/playwright` raised to `^4.14.0` in both packages so every consumer gets it; the names check does not run the rule.
+- [x] `checkAccessibility()` calls `checkAccessibleNames()` after the WCAG scan unless `accessibleNames === false`; results go to the `names` baseline kind.
+- [x] Drupal package exports a thin `checkAccessibleNames()` wrapper applying Drupal option defaults (mirroring its `checkAccessibility()` wrapper).
+- [x] Browser fixtures: ~~Label in Name positive/negative fixtures~~ (removed with Label in Name); `checkAccessibleNames` on a clean page passes without writing a baseline file, in all three browsers via `npm run test:a11y-checks`. Exclude coverage arrives with Task 6's first detection.
+- [x] `npm run build:all && npm run test:all && npm run lint && npm run format:check` pass.
+- [x] The commit enabling the check by default is marked breaking (`feat(a11y)!:` with a `BREAKING CHANGE:` footer explaining the new default and the opt-out).
 
 Use your internal Todo tool to track these and keep on track.
 

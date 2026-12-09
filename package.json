@@ -72,7 +72,7 @@
   },
   "dependencies": {
     "@lullabot/playwright-testing": "2.0.1",
-    "@axe-core/playwright": "^4.8.5",
+    "@axe-core/playwright": "^4.14.0",
     "@types/node": "^26.0.0",
     "shell-quote": "^1.8.3"
   },

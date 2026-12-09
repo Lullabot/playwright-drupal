@@ -38,7 +38,7 @@
     "test:a11y-checks": "playwright test --config tests/a11y-checks/playwright.config.ts"
   },
   "dependencies": {
-    "@axe-core/playwright": "^4.8.5"
+    "@axe-core/playwright": "^4.14.0"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

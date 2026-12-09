@@ -1,16 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { checkGenericAccessibility } = vi.hoisted(() => ({
-  checkGenericAccessibility: vi.fn().mockResolvedValue(undefined),
-}));
+const { checkGenericAccessibility, checkGenericAccessibleNames } = vi.hoisted(
+  () => ({
+    checkGenericAccessibility: vi.fn().mockResolvedValue(undefined),
+    checkGenericAccessibleNames: vi.fn().mockResolvedValue(undefined),
+  }),
+);
 
 vi.mock("@lullabot/playwright-testing", () => ({
   checkAccessibility: checkGenericAccessibility,
+  checkAccessibleNames: checkGenericAccessibleNames,
   takeAccessibleScreenshot: vi.fn(),
   normalizeTarget: vi.fn(),
 }));
 
-import { checkAccessibility } from "./accessible-screenshot";
+import {
+  checkAccessibility,
+  checkAccessibleNames,
+} from "./accessible-screenshot";
 import { DRUPAL_WCAG_EXCLUSIONS } from "../drupal-preset";
 
 describe("Drupal checkAccessibility wrapper", () => {
@@ -40,5 +47,21 @@ describe("Drupal checkAccessibility wrapper", () => {
       // Drupal defaults still apply alongside the new options.
       wcagExclude: [...DRUPAL_WCAG_EXCLUSIONS],
     });
+  });
+});
+
+describe("Drupal checkAccessibleNames wrapper", () => {
+  it("delegates to the generic check with the caller's options", async () => {
+    const page = {} as any;
+    const testInfo = { project: { name: "desktop chrome" } } as any;
+    const options = { exclude: [".consumer"] };
+
+    await checkAccessibleNames(page, testInfo, options);
+
+    expect(checkGenericAccessibleNames).toHaveBeenCalledWith(
+      page,
+      testInfo,
+      options,
+    );
   });
 });
