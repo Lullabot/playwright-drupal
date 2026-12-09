@@ -274,9 +274,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 02: Check options, findings adapter, Drupal pass-through (depends on: 01)
 
-### Phase 3: Deliver PR 1
+### ✅ Phase 3: Deliver PR 1
 **Parallel Tasks:**
-- Task 04: Deliver PR 1: shared setup (depends on: 01, 02, 03)
+- ✔️ Task 04: Deliver PR 1: shared setup (depends on: 01, 02, 03)
 
 ### Phase 4: Accessible Names Core (PR 2)
 **Parallel Tasks:**
