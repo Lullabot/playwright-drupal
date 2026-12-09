@@ -29,6 +29,7 @@ import {
 import {
   baselineFilePath,
   buildSeed,
+  isFindingsOnlyScanKind,
   nextAccessibilityScanCount,
   readBaselineFile,
   ScanKind,
@@ -301,7 +302,8 @@ export async function checkAccessibility(
   );
 }
 
-interface ScanContext {
+/** @internal Input to `dispatchAssertion()`. */
+export interface ScanContext {
   testInfo: TestInfo;
   results: axe.AxeResults;
   scan: ScanKind;
@@ -323,8 +325,15 @@ interface ScanContext {
  *    match against it. If it does not, seed it. On CI seeding fails the
  *    test (matching Playwright's missing-snapshot behaviour); locally,
  *    seeding passes so the first run is green.
+ *
+ * Findings-only kinds (the checks beyond the axe WCAG and best-practice
+ * scans, see `isFindingsOnlyScanKind()`) skip steps 2 and 3, and in step 4
+ * a missing file with zero findings passes without writing a file.
+ *
+ * @internal Shared by the accessibility checks in this package; not part of
+ * the supported public API.
  */
-async function dispatchAssertion(
+export async function dispatchAssertion(
   ctx: ScanContext,
   inCodeBaseline?: AccessibilityBaseline,
   sharedBaselineMatches?: Set<number>,
@@ -333,13 +342,18 @@ async function dispatchAssertion(
     return assertBaseline(ctx, inCodeBaseline, sharedBaselineMatches);
   }
 
-  if (await snapshotExists(ctx.testInfo)) {
-    return assertSnapshot(ctx);
-  }
+  const findingsOnly = isFindingsOnlyScanKind(ctx.scan);
 
-  const update = ctx.testInfo.config?.updateSnapshots;
-  if (update === "all" || update === "changed") {
-    return assertSnapshot(ctx);
+  // Legacy snapshot mode exists only for the original axe scans.
+  if (!findingsOnly) {
+    if (await snapshotExists(ctx.testInfo)) {
+      return assertSnapshot(ctx);
+    }
+
+    const update = ctx.testInfo.config?.updateSnapshots;
+    if (update === "all" || update === "changed") {
+      return assertSnapshot(ctx);
+    }
   }
 
   const callCount = nextAccessibilityScanCount(ctx.testInfo, ctx.scan);
@@ -350,8 +364,18 @@ async function dispatchAssertion(
     return assertBaseline(ctx, existing.violations);
   }
 
-  // Seed and either pass (local) or fail (CI).
   const normalized = extractNormalizedViolations(ctx.results);
+
+  // Findings-only seeding: a clean result needs no baseline file.
+  if (findingsOnly && normalized.length === 0) {
+    ctx.testInfo.annotations.push({
+      type: "Accessibility",
+      description: `${ctx.scanLabel}: no findings; no baseline file required`,
+    });
+    return;
+  }
+
+  // Seed and either pass (local) or fail (CI).
   const seedViolations: AccessibilityBaselineEntry[] = normalized.map((v) => ({
     rule: v.rule,
     targets: v.targets,
