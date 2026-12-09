@@ -283,9 +283,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 05: Accessible names module, Label in Name, default-on wiring (depends on: 04)
 
-### Phase 5: Duplicate Link Names (PR 2)
+### ✅ Phase 5: Duplicate Link Names (PR 2)
 **Parallel Tasks:**
-- Task 06: Duplicate link name detection (depends on: 05)
+- ✔️ Task 06: Duplicate link name detection (depends on: 05)
 
 ### Phase 6: Deliver PR 2
 **Parallel Tasks:**
