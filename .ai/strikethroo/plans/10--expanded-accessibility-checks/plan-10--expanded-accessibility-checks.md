@@ -303,9 +303,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 10: Keyboard walk engine (depends on: 09)
 
-### Phase 10: Trap Detection (PR 4)
+### ✅ Phase 10: Trap Detection (PR 4)
 **Parallel Tasks:**
-- Task 11: Trap and premature-loop detection, default-on wiring (depends on: 10)
+- ✔️ Task 11: Trap and premature-loop detection, default-on wiring (depends on: 10)
 
 ### Phase 11: Modal Dialogs (PR 4)
 **Parallel Tasks:**
