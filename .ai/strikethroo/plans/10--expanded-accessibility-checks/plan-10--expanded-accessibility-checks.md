@@ -291,9 +291,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 07: Document and deliver PR 2 (depends on: 06)
 
-### Phase 7: Focus and Hover Contrast (PR 3)
+### ✅ Phase 7: Focus and Hover Contrast (PR 3)
 **Parallel Tasks:**
-- Task 08: Focus and hover state contrast check (depends on: 07)
+- ✔️ Task 08: Focus and hover state contrast check (depends on: 07)
 
 ### Phase 8: Deliver PR 3
 **Parallel Tasks:**
