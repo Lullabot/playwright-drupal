@@ -60,6 +60,17 @@ The `a11y` fixture is Drupal-package functionality. It exposes:
 - `a11y.screenshot(options, scrollLocator, locator)` as shorthand for
   `takeAccessibleScreenshot(page, testInfo, options, scrollLocator, locator)`.
 
+## Accessible names
+
+`checkAccessibility()`, `takeAccessibleScreenshot()`, and `a11y.check()` also
+run the [accessible names check](../generic-playwright-utilities/accessibility.md#accessible-names),
+which flags links that share a name but go to different URLs. Drupal's "Read
+more" teaser links usually include the node title as visually hidden text, so
+they have distinct names and pass. The Drupal package also exports
+`checkAccessibleNames()` to run the check on its own. See
+[Upgrading to the next major version](../generic-playwright-utilities/accessibility.md#upgrading-to-the-next-major-version)
+for what changes when you upgrade.
+
 ## Baselines and reports
 
 Baseline files, first-run seeding, accessibility annotations, violation

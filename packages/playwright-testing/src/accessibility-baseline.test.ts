@@ -55,6 +55,12 @@ vi.mock("@playwright/test", () => {
   };
 });
 
+// These tests cover the axe scans; the accessible names check (which runs
+// its own axe scan) is covered by its own tests and finds nothing here.
+vi.mock("./accessible-names", () => ({
+  collectAccessibleNameFindings: vi.fn().mockResolvedValue([]),
+}));
+
 import { checkAccessibility } from "./accessible-screenshot";
 import { dispatchAssertion } from "./internal/a11y-dispatch";
 import {
@@ -359,6 +365,11 @@ describe("accessibility baseline", () => {
           },
           {
             type: "Accessibility",
+            description:
+              "Accessible names check: 0 new violations (0 baselined)",
+          },
+          {
+            type: "Accessibility",
             description: `WCAG scan: 0 new violations (${wcag.length} baselined)`,
           },
         ]);
@@ -617,10 +628,10 @@ describe("accessibility baseline", () => {
         (a) =>
           a.type === "Accessibility" && a.description?.includes("baselined"),
       );
-      expect(summaryAnnotations).toHaveLength(1);
-      expect(summaryAnnotations[0].description).toBe(
+      expect(summaryAnnotations.map((a) => a.description)).toEqual([
+        "Accessible names check: 0 new violations (0 baselined)",
         "WCAG scan: 1 new violations (1 baselined)",
-      );
+      ]);
     });
   });
 

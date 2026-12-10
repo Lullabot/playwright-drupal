@@ -25,6 +25,16 @@ import { dispatchAssertion } from "./a11y-dispatch.js";
 /** Scan kinds produced by the non-axe checks (all use findings-only seeding). */
 export type CheckScanKind = Exclude<ScanKind, "wcag" | "best-practice">;
 
+/**
+ * Label used in annotations and failure messages for each check, shared by
+ * the standalone `check*()` functions and `checkAccessibility()`.
+ */
+export const CHECK_LABELS: Record<CheckScanKind, string> = {
+  names: "Accessible names check",
+  "focus-states": "Focus states check",
+  keyboard: "Keyboard trap check",
+};
+
 /** One problem reported by a check, in the shape baselines match on. */
 export interface CheckFinding {
   /** Rule ID, e.g. `duplicate-link-name`. Matched against baseline `rule`. */
@@ -133,6 +143,22 @@ export function axeSource(): string {
 }
 
 /**
+ * Inject axe-core into the page's main frame unless it is already there.
+ * In-page code using it should set up axe's flattened tree itself (see
+ * `generateSelectors()` for the set-up/tear-down pattern).
+ */
+export async function ensureAxe(page: Page): Promise<void> {
+  const hasAxe = await page.evaluate(
+    () => typeof (window as any).axe?.utils?.getSelector === "function",
+  );
+  if (!hasAxe) {
+    // Same injection method as AxeBuilder (evaluate, not a script tag), so a
+    // page Content-Security-Policy does not block it.
+    await page.evaluate(axeSource());
+  }
+}
+
+/**
  * Generate CSS selectors for elements in the page's main frame using
  * axe-core's own selector generation, so targets match those in axe results
  * (and therefore baseline entries and `normalizeTarget()` conventions).
@@ -142,14 +168,7 @@ export async function generateSelectors(
   page: Page,
   elements: Locator | JSHandle<Element[]>,
 ): Promise<string[]> {
-  const hasAxe = await page.evaluate(
-    () => typeof (window as any).axe?.utils?.getSelector === "function",
-  );
-  if (!hasAxe) {
-    // Same injection method as AxeBuilder (evaluate, not a script tag), so a
-    // page Content-Security-Policy does not block it.
-    await page.evaluate(axeSource());
-  }
+  await ensureAxe(page);
 
   const toSelectors = (els: Element[]): string[] => {
     const axeGlobal = (window as any).axe;
