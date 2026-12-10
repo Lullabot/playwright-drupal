@@ -56,6 +56,7 @@ vi.mock("@playwright/test", () => {
 });
 
 import { checkAccessibility } from "./accessible-screenshot";
+import { dispatchAssertion } from "./internal/a11y-dispatch";
 import {
   defineAccessibilityBaseline,
   AccessibilityBaseline,
@@ -1049,6 +1050,165 @@ describe("accessibility baseline", () => {
       });
 
       expect(mockToMatchSnapshot).toHaveBeenCalled();
+    });
+  });
+
+  describe("findings-only seeding for new check kinds", () => {
+    let tmpDir: string;
+    let originalCI: string | undefined;
+
+    beforeEach(async () => {
+      const fs = await import("fs");
+      const os = await import("os");
+      const path = await import("path");
+      tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "a11y-new-"));
+      originalCI = process.env.CI;
+      delete process.env.CI;
+    });
+
+    afterEach(async () => {
+      const fs = await import("fs");
+      await fs.promises.rm(tmpDir, { recursive: true, force: true });
+      if (originalCI === undefined) delete process.env.CI;
+      else process.env.CI = originalCI;
+    });
+
+    function namesCtx(testInfo: ReturnType<typeof makeTestInfo>, results: any) {
+      return {
+        testInfo: testInfo as any,
+        results: results as any,
+        scan: "names" as const,
+        expectFn: mockExpectHard as any,
+        scanLabel: "Accessible names check",
+      };
+    }
+
+    it("passes and writes no file when there are no findings, locally and on CI, ignoring legacy snapshot routing", async () => {
+      const fs = await import("fs");
+      const path = await import("path");
+      // A legacy snapshot and --update-snapshots=all would route wcag to
+      // snapshot mode; new kinds must ignore both.
+      await fs.promises.writeFile(path.join(tmpDir, "clean-1.txt"), "[]\n");
+
+      for (const ci of [undefined, "1"]) {
+        if (ci) process.env.CI = ci;
+        const testInfo = makeTestInfo({
+          updateSnapshots: "all",
+          snapshotsDir: tmpDir,
+          title: "clean",
+        });
+        await dispatchAssertion(namesCtx(testInfo, makeAxeResults()));
+        expect(testInfo.annotations).toContainEqual({
+          type: "Accessibility",
+          description:
+            "Accessible names check: no findings; no baseline file required",
+        });
+        expect(testInfo.attach).not.toHaveBeenCalled();
+      }
+
+      expect(
+        (await fs.promises.readdir(tmpDir)).filter((n) => n.endsWith(".json")),
+      ).toEqual([]);
+      expect(mockToMatchSnapshot).not.toHaveBeenCalled();
+      expect(mockToBe).not.toHaveBeenCalled();
+    });
+
+    it("seeds as today when there are findings: annotate locally, attach and fail on CI", async () => {
+      const fs = await import("fs");
+      const path = await import("path");
+      const results = makeAxeResults({
+        violations: [makeViolation("link-name", [["a.icon"]])],
+      });
+
+      const local = makeTestInfo({
+        updateSnapshots: "none",
+        snapshotsDir: tmpDir,
+        title: "local findings",
+      });
+      await dispatchAssertion(namesCtx(local, results));
+      const localFile = path.join(
+        tmpDir,
+        "local-findings-1.a11y-baseline-names.json",
+      );
+      expect(
+        JSON.parse(await fs.promises.readFile(localFile, "utf8")).violations,
+      ).toEqual([
+        {
+          rule: "link-name",
+          targets: ["a.icon"],
+          reason: "TODO",
+          willBeFixedIn: "TODO",
+        },
+      ]);
+      expect(local.annotations.map((a) => a.description)).toContain(
+        `Accessible names check: a11y baseline seeded at ${localFile} with 1 entries — fill in reason/willBeFixedIn before committing.`,
+      );
+      expect(mockToBe).not.toHaveBeenCalled();
+
+      process.env.CI = "1";
+      const ci = makeTestInfo({
+        updateSnapshots: "none",
+        snapshotsDir: tmpDir,
+        title: "ci findings",
+      });
+      await dispatchAssertion(namesCtx(ci, results));
+      const ciFile = path.join(
+        tmpDir,
+        "ci-findings-1.a11y-baseline-names.json",
+      );
+      expect(fs.existsSync(ciFile)).toBe(true);
+      expect(ci.attach).toHaveBeenCalledWith("a11y-names-baseline-seed", {
+        path: ciFile,
+        contentType: "application/json",
+      });
+      expect(mockToBe).toHaveBeenCalledWith("a11y baseline file present");
+    });
+
+    it("matches an existing file with stale reporting", async () => {
+      const fs = await import("fs");
+      const path = await import("path");
+      await fs.promises.writeFile(
+        path.join(tmpDir, "existing-1.a11y-baseline-names.json"),
+        JSON.stringify({
+          note: "Known.",
+          violations: [
+            {
+              rule: "link-name",
+              targets: ["a.icon"],
+              reason: "Icon link",
+              willBeFixedIn: "PROJ-1",
+            },
+            {
+              rule: "button-name",
+              targets: ["button.x"],
+              reason: "Fixed already",
+              willBeFixedIn: "PROJ-2",
+            },
+          ],
+        }),
+      );
+      const testInfo = makeTestInfo({
+        updateSnapshots: "none",
+        snapshotsDir: tmpDir,
+        title: "existing",
+      });
+      await dispatchAssertion(
+        namesCtx(
+          testInfo,
+          makeAxeResults({
+            violations: [makeViolation("link-name", [["a.icon"]])],
+          }),
+        ),
+      );
+      expect(testInfo.annotations).toContainEqual({
+        type: "Baselined a11y violation",
+        description: "link-name: Icon link — PROJ-1",
+      });
+      expect(testInfo.annotations).toContainEqual({
+        type: "Stale a11y baseline entry",
+        description: "button-name on button.x — no longer detected",
+      });
+      expect(mockToBe).not.toHaveBeenCalled();
     });
   });
 });

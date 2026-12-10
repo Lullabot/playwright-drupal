@@ -4,7 +4,21 @@ import { createHash } from "crypto";
 import type { TestInfo } from "@playwright/test";
 import type { AccessibilityBaselineEntry } from "./accessibility-baseline.js";
 
-export type ScanKind = "wcag" | "best-practice";
+/**
+ * One kind per independently baselined check. `wcag` and `best-practice` are
+ * the axe scans; `names`, `focus-states` and `keyboard` are the additional
+ * checks, which only need a baseline file when they have findings.
+ */
+export type ScanKind =
+  "wcag" | "best-practice" | "names" | "focus-states" | "keyboard";
+
+const BASELINE_FILE_SUFFIXES: Record<ScanKind, string> = {
+  wcag: "a11y-baseline",
+  "best-practice": "a11y-baseline-best-practice",
+  names: "a11y-baseline-names",
+  "focus-states": "a11y-baseline-focus-states",
+  keyboard: "a11y-baseline-keyboard",
+};
 
 export interface OnDiskBaselineFile {
   note: string;
@@ -15,8 +29,8 @@ const scanInvocationCounters = new WeakMap<object, Map<ScanKind, number>>();
 
 /**
  * Increment and return the 1-indexed invocation number for this scan kind
- * within the current test. Every call to `checkAccessibility()` runs up to
- * two scans (WCAG + best-practice); each scan gets its own counter so that
+ * within the current test. Every call to `checkAccessibility()` runs several
+ * scans/checks (WCAG, best-practice, ...); each kind gets its own counter so that
  * a test calling `checkAccessibility()` twice produces distinct baseline
  * file names (`…-1.a11y-baseline.json`, `…-2.a11y-baseline.json`) even when
  * both scans share a single `checkAccessibility()` call.
@@ -137,8 +151,7 @@ export function baselineFilePath(
   callCount: number,
 ): string {
   const slug = slugifyTitle(testInfo);
-  const suffix =
-    scan === "wcag" ? "a11y-baseline" : "a11y-baseline-best-practice";
+  const suffix = BASELINE_FILE_SUFFIXES[scan];
   return testInfo.snapshotPath(`${slug}-${callCount}.${suffix}.json`);
 }
 
