@@ -31,6 +31,7 @@ import {
   CHECK_LABELS,
 } from "./internal/a11y-check-findings.js";
 import { collectAccessibleNameFindings } from "./accessible-names.js";
+import { collectFocusStateContrastFindings } from "./focus-state-contrast.js";
 
 let a11yActionHintShown = false;
 
@@ -222,11 +223,12 @@ export interface AccessibilityOptions {
   accessibleNames?: boolean;
 
   /**
-   * Run the hover and focus state colour contrast check. Default: `true`.
-   * Set to `false` to skip it.
-   *
-   * Takes effect once the focus-state check ships; until then it is accepted
-   * and ignored.
+   * Run the hover and focus state colour contrast check (see
+   * `checkFocusStateContrast()`) after the accessible names check. Findings
+   * use the `focus-states` baseline kind and honour `exclude`. It moves the
+   * pointer and focus, then leaves the page with no hover, nothing focused
+   * and the scroll position restored. Default: `true`. Set to `false` to
+   * skip it.
    */
   focusStates?: boolean;
 
@@ -252,7 +254,8 @@ export interface AccessibilityOptions {
  * Run accessibility checks on the current page using axe-core.
  *
  * Runs a best-practice scan (unless bestPracticeMode is 'off'), a WCAG scan,
- * and the accessible names check (unless `accessibleNames` is false),
+ * the accessible names check (unless `accessibleNames` is false) and the
+ * hover and focus state contrast check (unless `focusStates` is false),
  * attaching JSON results and asserting on violations via baselines or
  * snapshots. The WCAG assertion is hard and runs last, so the soft checks
  * always report first.
@@ -276,6 +279,7 @@ export async function checkAccessibility(
     baseline,
     screenshotViolations = true,
     accessibleNames = true,
+    focusStates = true,
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -337,7 +341,6 @@ export async function checkAccessibility(
   // `assertCheckFindings()` with the shared baseline matches:
   //   1. accessible names  (`accessibleNames`, scan kind "names")
   //   2. focus states      (`focusStates`,     scan kind "focus-states")
-  //      SEAM: not implemented yet.
   //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
   //      because the modal Escape test can close an open dialog.
   //      SEAM: not implemented yet.
@@ -348,6 +351,20 @@ export async function checkAccessibility(
       testInfo,
       "names",
       CHECK_LABELS.names,
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  if (focusStates) {
+    const findings = await collectFocusStateContrastFindings(page, {
+      exclude,
+    });
+    await assertCheckFindings(
+      testInfo,
+      "focus-states",
+      CHECK_LABELS["focus-states"],
       findings,
       baseline,
       sharedBaselineMatches,

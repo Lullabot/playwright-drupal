@@ -93,13 +93,20 @@ vi.mock("./hover", () => ({ clearHover: mockClearHover }));
 
 // The additional checks are exercised for real in the browser suite
 // (tests/a11y-checks); here they are mocked so only the wiring is tested.
-const { mockCollectAccessibleNameFindings, mockAssertCheckFindings } =
-  vi.hoisted(() => ({
-    mockCollectAccessibleNameFindings: vi.fn(),
-    mockAssertCheckFindings: vi.fn(),
-  }));
+const {
+  mockCollectAccessibleNameFindings,
+  mockCollectFocusStateContrastFindings,
+  mockAssertCheckFindings,
+} = vi.hoisted(() => ({
+  mockCollectAccessibleNameFindings: vi.fn(),
+  mockCollectFocusStateContrastFindings: vi.fn(),
+  mockAssertCheckFindings: vi.fn(),
+}));
 vi.mock("./accessible-names", () => ({
   collectAccessibleNameFindings: mockCollectAccessibleNameFindings,
+}));
+vi.mock("./focus-state-contrast", () => ({
+  collectFocusStateContrastFindings: mockCollectFocusStateContrastFindings,
 }));
 vi.mock("./internal/a11y-check-findings", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -449,11 +456,17 @@ describe("checkAccessibility additional checks", () => {
     targets: ["footer a"],
     description: 'Links named "Read more" go to different URLs',
   };
+  const focusFinding = {
+    rule: "focus-state-color-contrast",
+    targets: ["nav a"],
+    description: "Text colour contrast is 1.9:1 when focused",
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockAnalyze.mockResolvedValue(makeAxeResults());
     mockCollectAccessibleNameFindings.mockResolvedValue([nameFinding]);
+    mockCollectFocusStateContrastFindings.mockResolvedValue([focusFinding]);
     mockAssertCheckFindings.mockResolvedValue(undefined);
   });
 
@@ -481,16 +494,48 @@ describe("checkAccessibility additional checks", () => {
   it("skips the accessible names check when accessibleNames is false", async () => {
     await checkAccessibility({} as any, makeTestInfo() as any, {
       accessibleNames: false,
+      focusStates: false,
     });
 
     expect(mockCollectAccessibleNameFindings).not.toHaveBeenCalled();
     expect(mockAssertCheckFindings).not.toHaveBeenCalled();
   });
 
-  it("runs the names check before the hard WCAG assertion can fail", async () => {
+  it("runs the focus states check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectFocusStateContrastFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+    });
+    expect(mockAssertCheckFindings).toHaveBeenCalledWith(
+      testInfo,
+      "focus-states",
+      "Focus states check",
+      [focusFinding],
+      undefined,
+      expect.any(Set),
+    );
+  });
+
+  it("skips the focus states check when focusStates is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      focusStates: false,
+    });
+
+    expect(mockCollectFocusStateContrastFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings).toHaveBeenCalledOnce();
+    expect(mockAssertCheckFindings.mock.calls[0][1]).toBe("names");
+  });
+
+  it("runs names, then focus states, before the hard WCAG assertion can fail", async () => {
     const order: string[] = [];
-    mockAssertCheckFindings.mockImplementationOnce(async () => {
-      order.push("names");
+    mockAssertCheckFindings.mockImplementation(async (_testInfo, kind) => {
+      order.push(kind);
     });
     mockExpectHard.mockReturnValueOnce({
       toMatchSnapshot: vi.fn(() => {
@@ -503,7 +548,7 @@ describe("checkAccessibility additional checks", () => {
       checkAccessibility({} as any, makeTestInfo() as any),
     ).rejects.toThrow("WCAG violations");
 
-    expect(order).toEqual(["names", "wcag"]);
+    expect(order).toEqual(["names", "focus-states", "wcag"]);
   });
 
   it("does not report a shared baseline entry stale when only the names check matched it", async () => {
