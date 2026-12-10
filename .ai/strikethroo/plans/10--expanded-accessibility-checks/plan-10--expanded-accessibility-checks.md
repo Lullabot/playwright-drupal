@@ -299,9 +299,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 09: Document and deliver PR 3 (depends on: 08)
 
-### Phase 9: Keyboard Walk (PR 4)
+### ✅ Phase 9: Keyboard Walk (PR 4)
 **Parallel Tasks:**
-- Task 10: Keyboard walk engine (depends on: 09)
+- ✔️ Task 10: Keyboard walk engine (depends on: 09)
 
 ### Phase 10: Trap Detection (PR 4)
 **Parallel Tasks:**
