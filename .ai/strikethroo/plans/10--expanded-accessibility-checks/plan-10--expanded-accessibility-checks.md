@@ -287,9 +287,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 06: Duplicate link name detection (depends on: 05)
 
-### Phase 6: Deliver PR 2
+### ✅ Phase 6: Deliver PR 2
 **Parallel Tasks:**
-- Task 07: Document and deliver PR 2 (depends on: 06)
+- ✔️ Task 07: Document and deliver PR 2 (depends on: 06)
 
 ### Phase 7: Focus and Hover Contrast (PR 3)
 **Parallel Tasks:**
