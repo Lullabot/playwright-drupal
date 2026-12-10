@@ -229,6 +229,11 @@ To defer a check, opt out of it per call:
 
 ```typescript
 await checkAccessibility(page, testInfo, { accessibleNames: false });
+
+// takeAccessibleScreenshot() takes the same option under `accessibility`.
+await takeAccessibleScreenshot(page, testInfo, {
+  accessibility: { accessibleNames: false },
+});
 ```
 
 Also note:
