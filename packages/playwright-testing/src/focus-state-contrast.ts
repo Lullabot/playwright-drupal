@@ -377,17 +377,19 @@ async function prepare(
     };
     const selectors = await stateSelectors();
 
-    const matchedRules = new Map<Element, string>();
-    const matchedRulesOf = (node: Element) => {
-      let matched = matchedRules.get(node);
-      if (matched === undefined) {
-        matched = (selectors ?? [])
-          .flatMap((selector, i) => (node.matches(selector) ? [i] : []))
-          .join(",");
-        matchedRules.set(node, matched);
+    // Which rewritten rules each node matches. One native querySelectorAll
+    // per rule is far cheaper than testing every rule against every node
+    // with matches() on pages with large themes.
+    const matchedRuleIndices = new Map<Element, number[]>();
+    (selectors ?? []).forEach((selector, i) => {
+      for (const node of Array.from(document.querySelectorAll(selector))) {
+        const matched = matchedRuleIndices.get(node);
+        if (matched) matched.push(i);
+        else matchedRuleIndices.set(node, [i]);
       }
-      return matched;
-    };
+    });
+    const matchedRulesOf = (node: Element) =>
+      (matchedRuleIndices.get(node) ?? []).join(",");
 
     const keyAttributes = [
       "aria-current",
