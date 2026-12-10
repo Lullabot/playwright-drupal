@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { checkGenericAccessibility, checkGenericAccessibleNames } = vi.hoisted(
-  () => ({
-    checkGenericAccessibility: vi.fn().mockResolvedValue(undefined),
-    checkGenericAccessibleNames: vi.fn().mockResolvedValue(undefined),
-  }),
-);
+const {
+  checkGenericAccessibility,
+  checkGenericAccessibleNames,
+  checkGenericFocusStateContrast,
+} = vi.hoisted(() => ({
+  checkGenericAccessibility: vi.fn().mockResolvedValue(undefined),
+  checkGenericAccessibleNames: vi.fn().mockResolvedValue(undefined),
+  checkGenericFocusStateContrast: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock("@lullabot/playwright-testing", () => ({
   checkAccessibility: checkGenericAccessibility,
   checkAccessibleNames: checkGenericAccessibleNames,
+  checkFocusStateContrast: checkGenericFocusStateContrast,
   takeAccessibleScreenshot: vi.fn(),
   normalizeTarget: vi.fn(),
 }));
@@ -17,6 +21,7 @@ vi.mock("@lullabot/playwright-testing", () => ({
 import {
   checkAccessibility,
   checkAccessibleNames,
+  checkFocusStateContrast,
 } from "./accessible-screenshot";
 import { DRUPAL_WCAG_EXCLUSIONS } from "../drupal-preset";
 
@@ -59,6 +64,22 @@ describe("Drupal checkAccessibleNames wrapper", () => {
     await checkAccessibleNames(page, testInfo, options);
 
     expect(checkGenericAccessibleNames).toHaveBeenCalledWith(
+      page,
+      testInfo,
+      options,
+    );
+  });
+});
+
+describe("Drupal checkFocusStateContrast wrapper", () => {
+  it("delegates to the generic check with the caller's options", async () => {
+    const page = {} as any;
+    const testInfo = { project: { name: "desktop chrome" } } as any;
+    const options = { exclude: [".consumer"] };
+
+    await checkFocusStateContrast(page, testInfo, options);
+
+    expect(checkGenericFocusStateContrast).toHaveBeenCalledWith(
       page,
       testInfo,
       options,
