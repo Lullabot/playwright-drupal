@@ -1,8 +1,12 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import type { AccessibleNamesOptions } from "@lullabot/playwright-testing";
+import type {
+  AccessibleNamesOptions,
+  FocusStateContrastOptions,
+} from "@lullabot/playwright-testing";
 import {
   checkAccessibility as checkGenericAccessibility,
   checkAccessibleNames as checkGenericAccessibleNames,
+  checkFocusStateContrast as checkGenericFocusStateContrast,
   normalizeTarget,
   takeAccessibleScreenshot as takeGenericAccessibleScreenshot,
 } from "@lullabot/playwright-testing";
@@ -17,6 +21,8 @@ export type { AccessibilityOptions, ScreenshotOptions } from "../drupal-preset";
 export type {
   AccessibleNameFinding,
   AccessibleNamesOptions,
+  FocusStateContrastFinding,
+  FocusStateContrastOptions,
   InteractionState,
   ScreenshotInteractionState,
   ScreenshotStabilizationOptions,
@@ -50,6 +56,22 @@ export async function checkAccessibleNames(
   options?: AccessibleNamesOptions,
 ) {
   return checkGenericAccessibleNames(page, testInfo, options);
+}
+
+/**
+ * Run the generic hover and focus state contrast check with Drupal defaults
+ * applied.
+ *
+ * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
+ * for this check; the wrapper gives Drupal consumers one import location
+ * for every check.
+ */
+export async function checkFocusStateContrast(
+  page: Page,
+  testInfo: TestInfo,
+  options?: FocusStateContrastOptions,
+) {
+  return checkGenericFocusStateContrast(page, testInfo, options);
 }
 
 /** Capture through the generic implementation with Drupal stabilization defaults. */
