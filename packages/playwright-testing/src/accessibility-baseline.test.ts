@@ -55,14 +55,16 @@ vi.mock("@playwright/test", () => {
   };
 });
 
-// These tests cover the axe scans; the accessible names and focus states
-// checks (which run their own axe scans) are covered by their own tests and
-// find nothing here.
+// These tests cover the axe scans; the accessible names, focus states and
+// keyboard trap checks are covered by their own tests and find nothing here.
 vi.mock("./accessible-names", () => ({
   collectAccessibleNameFindings: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("./focus-state-contrast", () => ({
   collectFocusStateContrastFindings: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("./keyboard-traps", () => ({
+  collectKeyboardTrapFindings: vi.fn().mockResolvedValue([]),
 }));
 
 import { checkAccessibility } from "./accessible-screenshot";
@@ -378,6 +380,10 @@ describe("accessibility baseline", () => {
           },
           {
             type: "Accessibility",
+            description: "Keyboard trap check: 0 new violations (0 baselined)",
+          },
+          {
+            type: "Accessibility",
             description: `WCAG scan: 0 new violations (${wcag.length} baselined)`,
           },
         ]);
@@ -639,6 +645,7 @@ describe("accessibility baseline", () => {
       expect(summaryAnnotations.map((a) => a.description)).toEqual([
         "Accessible names check: 0 new violations (0 baselined)",
         "Focus states check: 0 new violations (0 baselined)",
+        "Keyboard trap check: 0 new violations (0 baselined)",
         "WCAG scan: 1 new violations (1 baselined)",
       ]);
     });

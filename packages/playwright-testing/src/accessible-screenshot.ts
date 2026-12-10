@@ -27,11 +27,13 @@ import {
   normalizeTarget,
 } from "./internal/a11y-dispatch.js";
 import {
+  annotateCheckWarning,
   assertCheckFindings,
   CHECK_LABELS,
 } from "./internal/a11y-check-findings.js";
 import { collectAccessibleNameFindings } from "./accessible-names.js";
 import { collectFocusStateContrastFindings } from "./focus-state-contrast.js";
+import { collectKeyboardTrapFindings } from "./keyboard-traps.js";
 
 let a11yActionHintShown = false;
 
@@ -233,12 +235,14 @@ export interface AccessibilityOptions {
   focusStates?: boolean;
 
   /**
-   * Run the keyboard trap check (Tab and Shift+Tab walk, plus Escape for open
-   * modal dialogs). It runs after every other check because it can close an
-   * open modal dialog. Default: `true`. Set to `false` to skip it.
-   *
-   * Takes effect once the keyboard trap check ships; until then it is
-   * accepted and ignored.
+   * Run the keyboard trap check (see `checkKeyboardTraps()`): a Tab and a
+   * Shift+Tab walk through the page, reporting keyboard traps and premature
+   * focus loops. It runs after every other check. Findings use the
+   * `keyboard` baseline kind and honour `exclude`; walks that cannot be
+   * judged reliably add an `Accessibility warning` annotation instead of
+   * failing. It moves focus, then leaves the page with nothing focused and
+   * the scroll position restored. Default: `true`. Set to `false` to skip
+   * it.
    */
   keyboardTraps?: boolean;
 
@@ -254,8 +258,9 @@ export interface AccessibilityOptions {
  * Run accessibility checks on the current page using axe-core.
  *
  * Runs a best-practice scan (unless bestPracticeMode is 'off'), a WCAG scan,
- * the accessible names check (unless `accessibleNames` is false) and the
- * hover and focus state contrast check (unless `focusStates` is false),
+ * the accessible names check (unless `accessibleNames` is false), the
+ * hover and focus state contrast check (unless `focusStates` is false) and
+ * the keyboard trap check (unless `keyboardTraps` is false),
  * attaching JSON results and asserting on violations via baselines or
  * snapshots. The WCAG assertion is hard and runs last, so the soft checks
  * always report first.
@@ -280,6 +285,7 @@ export async function checkAccessibility(
     screenshotViolations = true,
     accessibleNames = true,
     focusStates = true,
+    keyboardTraps = true,
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -343,7 +349,6 @@ export async function checkAccessibility(
   //   2. focus states      (`focusStates`,     scan kind "focus-states")
   //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
   //      because the modal Escape test can close an open dialog.
-  //      SEAM: not implemented yet.
   // ---------------------------------------------------------------------
   if (accessibleNames) {
     const findings = await collectAccessibleNameFindings(page, { exclude });
@@ -365,6 +370,22 @@ export async function checkAccessibility(
       testInfo,
       "focus-states",
       CHECK_LABELS["focus-states"],
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  if (keyboardTraps) {
+    const findings = await collectKeyboardTrapFindings(page, {
+      exclude,
+      onWarning: (message) =>
+        annotateCheckWarning(testInfo, "keyboard", message),
+    });
+    await assertCheckFindings(
+      testInfo,
+      "keyboard",
+      CHECK_LABELS.keyboard,
       findings,
       baseline,
       sharedBaselineMatches,

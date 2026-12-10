@@ -4,16 +4,19 @@ const {
   checkGenericAccessibility,
   checkGenericAccessibleNames,
   checkGenericFocusStateContrast,
+  checkGenericKeyboardTraps,
 } = vi.hoisted(() => ({
   checkGenericAccessibility: vi.fn().mockResolvedValue(undefined),
   checkGenericAccessibleNames: vi.fn().mockResolvedValue(undefined),
   checkGenericFocusStateContrast: vi.fn().mockResolvedValue(undefined),
+  checkGenericKeyboardTraps: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@lullabot/playwright-testing", () => ({
   checkAccessibility: checkGenericAccessibility,
   checkAccessibleNames: checkGenericAccessibleNames,
   checkFocusStateContrast: checkGenericFocusStateContrast,
+  checkKeyboardTraps: checkGenericKeyboardTraps,
   takeAccessibleScreenshot: vi.fn(),
   normalizeTarget: vi.fn(),
 }));
@@ -22,6 +25,7 @@ import {
   checkAccessibility,
   checkAccessibleNames,
   checkFocusStateContrast,
+  checkKeyboardTraps,
 } from "./accessible-screenshot";
 import { DRUPAL_WCAG_EXCLUSIONS } from "../drupal-preset";
 
@@ -80,6 +84,22 @@ describe("Drupal checkFocusStateContrast wrapper", () => {
     await checkFocusStateContrast(page, testInfo, options);
 
     expect(checkGenericFocusStateContrast).toHaveBeenCalledWith(
+      page,
+      testInfo,
+      options,
+    );
+  });
+});
+
+describe("Drupal checkKeyboardTraps wrapper", () => {
+  it("delegates to the generic check with the caller's options", async () => {
+    const page = {} as any;
+    const testInfo = { project: { name: "desktop chrome" } } as any;
+    const options = { exclude: [".consumer"] };
+
+    await checkKeyboardTraps(page, testInfo, options);
+
+    expect(checkGenericKeyboardTraps).toHaveBeenCalledWith(
       page,
       testInfo,
       options,

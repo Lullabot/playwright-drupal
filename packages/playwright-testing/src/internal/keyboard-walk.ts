@@ -64,6 +64,18 @@ export interface FocusWalk {
    */
   stops: FocusStop[];
   endReason: WalkEndReason;
+  /**
+   * Stop `id` after each press, uncollapsed, up to the end of the walk (one
+   * entry per press whose focus was recorded; see batching in
+   * `walkFocus()`). A stall shows as a run of the same id.
+   */
+  trail: number[];
+  /**
+   * With `keepElements`: every element the walk saw focused, indexed by
+   * stop `id` (including presses past the end of the walk). The caller must
+   * dispose it.
+   */
+  elements?: JSHandle<Element[]>;
   /** Number of key presses made (can exceed the stops; see batching). */
   presses: number;
   /** Press budget the walk ran with. */
@@ -81,6 +93,8 @@ export interface WalkFocusOptions {
    * press (see `walkFocus()`).
    */
   batchSize?: number;
+  /** Return the visited elements as `FocusWalk.elements`. */
+  keepElements?: boolean;
 }
 
 /** Candidate elements for the tabbable count and `tabbableIndex`. */
@@ -118,20 +132,24 @@ export function walkBudget(tabbableCount: number): number {
  */
 export function classifyWalk(samples: readonly number[]): {
   stops: number[];
+  trail: number[];
   endReason?: Exclude<WalkEndReason, "budget-exhausted">;
 } {
   const stops: number[] = [];
+  const trail: number[] = [];
   for (const sample of samples) {
     if (sample === LEFT || sample === SENTINEL) {
-      return { stops, endReason: "left-document" };
+      return { stops, trail, endReason: "left-document" };
     }
-    if (sample === stops[stops.length - 1]) continue;
-    if (stops.length > 0 && sample === stops[0]) {
-      return { stops, endReason: "returned-to-start" };
+    if (sample !== stops[stops.length - 1]) {
+      if (stops.length > 0 && sample === stops[0]) {
+        return { stops, trail, endReason: "returned-to-start" };
+      }
+      stops.push(sample);
     }
-    stops.push(sample);
+    trail.push(sample);
   }
-  return { stops, endReason: undefined };
+  return { stops, trail, endReason: undefined };
 }
 
 /** In-page state of one walk (see `prepareWalk()`). */
@@ -139,6 +157,8 @@ interface InPageWalk {
   tabbableCount: number;
   /** The page has child browsing contexts (iframes, frames, objects). */
   hasFrames: boolean;
+  /** Elements seen focused, indexed by id. */
+  elements: Element[];
   /** Current focus as a log value. */
   sample(): number;
   /** Record a log value after every Tab press (on its keyup). */
@@ -330,6 +350,10 @@ export async function walkFocus(
       direction,
       stops: walk.stops.map((id, i) => ({ id, ...described[i] })),
       endReason: walk.endReason ?? "budget-exhausted",
+      trail: walk.trail,
+      elements: options.keepElements
+        ? await handle.evaluateHandle((w) => w.elements)
+        : undefined,
       presses,
       budget,
       tabbableCount,
@@ -438,6 +462,7 @@ async function prepareWalk(
       return {
         tabbableCount: tabbableIndex.size,
         hasFrames: window.frames.length > 0,
+        elements,
         sample,
         listen: () => window.addEventListener("keyup", onKeyUp, true),
         unlisten: () => window.removeEventListener("keyup", onKeyUp, true),
