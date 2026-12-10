@@ -22,8 +22,10 @@ test('about page is accessible', async ({ page }, testInfo) => {
 });
 ```
 
-`checkAccessibility()` runs a best-practice scan, a WCAG scan, and the
-[accessible names check](#accessible-names). The WCAG assertion runs last, so
+`checkAccessibility()` runs a best-practice scan, a WCAG scan, the
+[accessible names check](#accessible-names), and the
+[focus and hover state contrast check](#focus-and-hover-state-contrast). The
+WCAG assertion runs last, so
 the other checks always report even when WCAG violations fail the test. It
 adds an `@a11y` annotation, attaches the complete axe results, and attaches a
 full-page screenshot with WCAG violations outlined in red. Set
@@ -43,7 +45,7 @@ The most useful `AccessibilityOptions` are:
 | Field | Default | Purpose |
 | --- | --- | --- |
 | `wcagTags` | WCAG 2.0/2.1 A and AA | Select the tags used for the WCAG scan. |
-| `exclude` | `[]` | Exclude selectors from both scans and the accessible names check. |
+| `exclude` | `[]` | Exclude selectors from both scans and the additional checks. |
 | `bestPracticeExclude` | `[]` | Exclude selectors only from the best-practice scan. |
 | `wcagExclude` | `[]` | Exclude selectors only from the WCAG scan. |
 | `bestPracticeMode` | `soft` | Use `off` to skip the best-practice scan. |
@@ -51,6 +53,7 @@ The most useful `AccessibilityOptions` are:
 | `baseline` | none | Supply an in-code allowlist instead of an on-disk baseline. |
 | `screenshotViolations` | `true` | Attach a highlighted screenshot when WCAG violations exist. |
 | `accessibleNames` | `true` | Set to `false` to skip the accessible names check. |
+| `focusStates` | `true` | Set to `false` to skip the focus and hover state contrast check. |
 
 ## On-disk baselines
 
@@ -183,6 +186,72 @@ findings. An in-code `baseline` option is matched by this check too.
 }
 ```
 
+## Focus and hover state contrast
+
+The WCAG scan checks colour contrast only in the page's resting state. The
+focus and hover state contrast check hovers each keyboard-focusable element
+with the real pointer, then focuses it, and runs axe's `color-contrast` rule
+on that element in each state. It reports text that passes at rest but fails
+when hovered (`hover-state-color-contrast`) or focused
+(`focus-state-color-contrast`). Text that already fails at rest is left to the
+WCAG scan, so one problem is not reported three times.
+
+The check covers `a[href]`, `button`, `input`, `select`, `textarea`,
+`summary`, and elements with `tabindex="0"` or higher. Disabled elements,
+hidden inputs, elements hidden from assistive technology, and elements inside
+`exclude` selectors are skipped. Focus styles written with `:focus-visible`
+are checked as well as `:focus`, and CSS transitions are finished before
+measuring. Afterwards nothing is hovered or focused and the scroll position is
+restored.
+
+`checkAccessibility()` runs the check by default. Set `focusStates: false` to
+skip it, or call `checkFocusStateContrast()` to run it on its own:
+
+```typescript
+import { test } from '@playwright/test';
+import { checkFocusStateContrast } from '@lullabot/playwright-testing';
+
+test('menu states keep their contrast', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await checkFocusStateContrast(page, testInfo, { exclude: ['.cookie-banner'] });
+});
+```
+
+Findings fail the test softly and use their own baseline file, such as
+`home-page-1.a11y-baseline-focus-states.json`. As with the accessible names
+check, the file is only written when there are findings, and an in-code
+`baseline` option is matched too.
+
+### Runtime
+
+Running axe for every element in two states would be slow on large pages, so
+elements that cannot differ in outcome are checked together. Two elements are
+grouped only when their resting styles, the backgrounds behind them, the hover
+and focus CSS rules that apply to them, and their structure all match, as with
+the links of a menu. Each element still gets its own finding. Elements whose
+contrast could depend on where they sit are checked one at a time: text over a
+background image or gradient, elements overlapped by other content, and links
+that wrap onto several lines.
+
+In Chromium, the check took about 0.25 seconds on a page with about 150
+focusable elements and about 0.7 seconds with about 1,000. A page where no
+elements can be grouped is much slower, about 3 seconds at 150 elements and
+about 50 seconds at 1,000, which can exceed Playwright's default test timeout.
+That also happens when a cross-origin stylesheet cannot be read, because the
+check then cannot tell which elements share hover and focus rules. Use
+`exclude` or `focusStates: false` on such pages.
+
+### Limitations
+
+- Grouping assumes that scripts reacting to hover or focus treat identical
+  elements the same way. A script that styles one link differently on hover,
+  based on its URL for example, can be missed.
+- An element covered by another element at its centre is not hovered, because
+  real pointer input cannot reach it.
+- Projects that emulate a phone, such as `devices['iPhone 13']`, do not match
+  `@media (hover: hover)`, so hover styles inside that media query are not
+  checked there.
+
 ## Combine accessibility with a stable screenshot
 
 `takeAccessibleScreenshot()` waits for page media and fonts, removes incidental
@@ -218,21 +287,26 @@ workflow summary and as annotations.
 The next major version adds checks that run by default inside
 `checkAccessibility()` and `takeAccessibleScreenshot()`:
 
-- the [accessible names check](#accessible-names).
+- the [accessible names check](#accessible-names);
+- the [focus and hover state contrast check](#focus-and-hover-state-contrast).
 
 Tests on pages where a new check has findings fail until the issue is fixed or
 baselined. Tests on clean pages need no changes and no new files. To upgrade,
 run the suite locally once, then review and commit the seeded
-`*.a11y-baseline-names.json` files, the same process as for a new test.
+`*.a11y-baseline-names.json` and `*.a11y-baseline-focus-states.json` files,
+the same process as for a new test.
 
 To defer a check, opt out of it per call:
 
 ```typescript
-await checkAccessibility(page, testInfo, { accessibleNames: false });
+await checkAccessibility(page, testInfo, {
+  accessibleNames: false,
+  focusStates: false,
+});
 
-// takeAccessibleScreenshot() takes the same option under `accessibility`.
+// takeAccessibleScreenshot() takes the same options under `accessibility`.
 await takeAccessibleScreenshot(page, testInfo, {
-  accessibility: { accessibleNames: false },
+  accessibility: { accessibleNames: false, focusStates: false },
 });
 ```
 
@@ -241,5 +315,7 @@ Also note:
 - The minimum `@axe-core/playwright` is now `^4.14.0`. axe-core 4.14 enables
   `label-content-name-mismatch` by default, so the WCAG scan can report new
   findings if your project used an older version.
+- The focus and hover state contrast check adds time to every
+  `checkAccessibility()` call; see [Runtime](#runtime).
 - The hard WCAG assertion now runs after the new checks, so their soft
   failures are reported alongside a WCAG failure instead of being skipped.

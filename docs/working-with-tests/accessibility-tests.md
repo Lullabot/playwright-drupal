@@ -71,6 +71,16 @@ they have distinct names and pass. The Drupal package also exports
 [Upgrading to the next major version](../generic-playwright-utilities/accessibility.md#upgrading-to-the-next-major-version)
 for what changes when you upgrade.
 
+## Focus and hover state contrast
+
+The same functions also run the
+[focus and hover state contrast check](../generic-playwright-utilities/accessibility.md#focus-and-hover-state-contrast),
+which hovers and focuses each link, button, and form control and reports text
+that fails colour contrast only in those states. Drupal's default exclusions
+apply only to the axe scans, not to this check. The Drupal package also exports
+`checkFocusStateContrast()` to run the check on its own. On very large pages,
+read the [runtime notes](../generic-playwright-utilities/accessibility.md#runtime).
+
 ## Baselines and reports
 
 Baseline files, first-run seeding, accessibility annotations, violation
