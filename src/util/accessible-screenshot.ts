@@ -2,11 +2,13 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import type {
   AccessibleNamesOptions,
   FocusStateContrastOptions,
+  KeyboardTrapOptions,
 } from "@lullabot/playwright-testing";
 import {
   checkAccessibility as checkGenericAccessibility,
   checkAccessibleNames as checkGenericAccessibleNames,
   checkFocusStateContrast as checkGenericFocusStateContrast,
+  checkKeyboardTraps as checkGenericKeyboardTraps,
   normalizeTarget,
   takeAccessibleScreenshot as takeGenericAccessibleScreenshot,
 } from "@lullabot/playwright-testing";
@@ -24,6 +26,8 @@ export type {
   FocusStateContrastFinding,
   FocusStateContrastOptions,
   InteractionState,
+  KeyboardTrapFinding,
+  KeyboardTrapOptions,
   ScreenshotInteractionState,
   ScreenshotStabilizationOptions,
 } from "@lullabot/playwright-testing";
@@ -72,6 +76,21 @@ export async function checkFocusStateContrast(
   options?: FocusStateContrastOptions,
 ) {
   return checkGenericFocusStateContrast(page, testInfo, options);
+}
+
+/**
+ * Run the generic keyboard trap check with Drupal defaults applied.
+ *
+ * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
+ * for this check; the wrapper gives Drupal consumers one import location
+ * for every check.
+ */
+export async function checkKeyboardTraps(
+  page: Page,
+  testInfo: TestInfo,
+  options?: KeyboardTrapOptions,
+) {
+  return checkGenericKeyboardTraps(page, testInfo, options);
 }
 
 /** Capture through the generic implementation with Drupal stabilization defaults. */

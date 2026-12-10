@@ -10,6 +10,7 @@ export * from "./frames.js";
 export * from "./hover.js";
 export * from "./images.js";
 export * from "./interaction-states.js";
+export * from "./keyboard-traps.js";
 export * from "./pseudo-state.js";
 export * from "./videos.js";
 export * from "./visualdiff.js";
