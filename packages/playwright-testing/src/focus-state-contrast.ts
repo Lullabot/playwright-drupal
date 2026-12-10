@@ -209,11 +209,11 @@ async function prepare(
     };
 
     const elements = withAxeTree(() =>
-      [
-        ...document.querySelectorAll<HTMLElement>(
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
           "a[href], button, input, select, textarea, summary, [tabindex]",
         ),
-      ].filter(
+      ).filter(
         (el) =>
           el.tabIndex >= 0 &&
           !el.matches(":disabled") &&
@@ -277,7 +277,7 @@ async function prepare(
         })
         .join("#");
     const relatedNodes = (el: Element) => {
-      const nodes = [...el.querySelectorAll("*")];
+      const nodes = Array.from(el.querySelectorAll("*"));
       for (let node: Element | null = el; node; node = node.parentElement) {
         nodes.push(node);
       }
@@ -311,7 +311,7 @@ async function prepare(
         /:(?:hover|focus-visible|focus-within|focus)(?![\w-])/g;
       const selectors: string[] = [];
       const visit = (rules: CSSRuleList, parent: string | null) => {
-        for (const rule of rules) {
+        for (const rule of Array.from(rules)) {
           let nested = parent;
           if (rule instanceof CSSStyleRule) {
             let selector = rule.selectorText;
@@ -346,7 +346,7 @@ async function prepare(
         }
       };
       const sheets: CSSStyleSheet[] = [
-        ...document.styleSheets,
+        ...Array.from(document.styleSheets),
         ...((document as any).adoptedStyleSheets ?? []),
       ];
       try {
@@ -407,7 +407,7 @@ async function prepare(
       return color !== "transparent" && (alpha === undefined || alpha === "1");
     };
     const hasText = (node: Element) =>
-      [...node.childNodes].some(
+      Array.from(node.childNodes).some(
         (child) =>
           child.nodeType === Node.TEXT_NODE && child.textContent?.trim(),
       ) ||
@@ -426,12 +426,12 @@ async function prepare(
     /** The grouping key of `el`, or null when it must be checked alone. */
     const groupKey = (el: HTMLElement): string | null => {
       if (selectors === null) return null;
-      const boxes = [...el.getClientRects()].filter(
+      const boxes = Array.from(el.getClientRects()).filter(
         (r) => r.width > 0 && r.height > 0,
       );
       if (boxes.length !== 1) return null;
 
-      const descendants = [...el.querySelectorAll("*")];
+      const descendants = Array.from(el.querySelectorAll("*"));
       const background: Element[] = [];
       let painter: Element | null = el.parentElement;
       while (painter) {
@@ -541,11 +541,13 @@ async function prepare(
       const positions = failing.map(({ node }) =>
         node.element === representative
           ? -1
-          : [...representative.querySelectorAll("*")].indexOf(node.element),
+          : Array.from(representative.querySelectorAll("*")).indexOf(
+              node.element,
+            ),
       );
       withAxeTree(() => {
         for (const member of others) {
-          const memberDescendants = [...member.querySelectorAll("*")];
+          const memberDescendants = Array.from(member.querySelectorAll("*"));
           failing.forEach(({ node, helpUrl }, i) => {
             const element =
               positions[i] === -1 ? member : memberDescendants[positions[i]];
@@ -567,13 +569,13 @@ async function prepare(
           r.left >= 0 &&
           r.bottom <= window.innerHeight &&
           r.right <= window.innerWidth;
-        let rect = [...el.getClientRects()].find(
+        let rect = Array.from(el.getClientRects()).find(
           (r) => r.width > 0 && r.height > 0,
         );
         if (!rect) return null;
         if (!inView(rect)) {
           el.scrollIntoView({ block: "center", inline: "center" });
-          rect = [...el.getClientRects()].find(
+          rect = Array.from(el.getClientRects()).find(
             (r) => r.width > 0 && r.height > 0,
           );
           if (!rect) return null;
