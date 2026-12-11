@@ -99,11 +99,10 @@ export function loopDescription(
 }
 
 /**
- * Description of a `keyboard-trap` finding whose elements are all inside a
- * dialog that Escape does not release.
+ * Warning for a dialog that Escape neither closes nor moves focus out of
+ * (`kind` says which dialog, `selector` is its axe selector). Never a
+ * finding: the dialog may have another way out, such as a close button.
  */
-export function dialogTrapDescription(
-  directions: readonly WalkDirection[],
-): string {
-  return `Keyboard trap: pressing ${keys(directions)}, focus stays inside this dialog, and Escape neither closes it nor moves focus out (WCAG 2.1.2).`;
+export function escapeWarning(kind: string, selector: string): string {
+  return `the ${kind} ${selector} does not close on Escape, and Escape does not move focus out of it. Escape is the expected way to close a dialog (WAI-ARIA dialog pattern); check that keyboard users have another way out, such as a close button. No finding was reported.`;
 }

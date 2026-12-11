@@ -76,7 +76,9 @@ test("native modal dialog closed by Escape: no finding", async ({ page }) => {
   expect(await activeTag(page)).toBe("BODY");
 });
 
-test("aria-modal dialog that ignores Escape: one finding", async ({ page }) => {
+test("aria-modal dialog that ignores Escape: one warning, no finding", async ({
+  page,
+}) => {
   await load(
     page,
     pageAround(`<div role="dialog" aria-modal="true" aria-label="Terms" id="terms">
@@ -85,13 +87,12 @@ test("aria-modal dialog that ignores Escape: one finding", async ({ page }) => {
 
   const { findings, warnings } = await inspect(page);
 
-  expect(warnings).toEqual([]);
-  expect(findings).toHaveLength(1);
-  expect(findings[0]).toMatchObject({
-    rule: "keyboard-modal-escape",
-    targets: ["#terms"],
-  });
-  expect(findings[0].description).toMatch(/Escape/);
+  expect(findings).toEqual([]);
+  expect(warnings).toEqual([
+    expect.stringMatching(
+      /^the open modal dialog #terms does not close on Escape, .*No finding was reported\.$/,
+    ),
+  ]);
   expect(await activeTag(page)).toBe("BODY");
 });
 
@@ -110,15 +111,18 @@ test("modal that closes with an animation: no finding", async ({ page }) => {
   expect(await inspect(page)).toEqual({ findings: [], warnings: [] });
 });
 
-test("a focus-trapped modal that ignores Escape is not also a trap", async ({
+test("a focus-trapped modal that ignores Escape: one warning, not a trap", async ({
   page,
 }) => {
   await load(page, trappedDialog(0).replace('event.key === "Escape"', "false"));
 
-  const { findings } = await inspect(page);
+  const { findings, warnings } = await inspect(page);
 
-  expect(findings.map((f) => [f.rule, ...f.targets])).toEqual([
-    ["keyboard-modal-escape", "#dialog"],
+  expect(findings).toEqual([]);
+  expect(warnings).toEqual([
+    expect.stringMatching(
+      /^the open modal dialog #dialog does not close on Escape/,
+    ),
   ]);
 });
 
@@ -209,7 +213,7 @@ test("Drupal off-canvas dialog (non-modal, Tab wraps, Escape closes): no finding
   expect(await inspect(page)).toEqual({ findings: [], warnings: [] });
 });
 
-test("non-modal dialog that keeps focus and ignores Escape is a trap", async ({
+test("non-modal dialog that keeps focus and ignores Escape: one warning, not a trap", async ({
   page,
 }) => {
   await load(
@@ -220,14 +224,13 @@ test("non-modal dialog that keeps focus and ignores Escape is a trap", async ({
     ),
   );
 
-  const { findings } = await inspect(page);
+  const { findings, warnings } = await inspect(page);
 
-  // Tab and Shift+Tab are both held in the same dialog: one finding, on
-  // the dialog.
-  expect(findings).toHaveLength(1);
-  expect(findings[0].rule).toBe("keyboard-trap");
-  expect(findings[0].targets).toEqual([".ui-dialog"]);
-  expect(findings[0].description).toMatch(
-    /pressing Tab or Shift\+Tab, focus stays inside this dialog, and Escape neither/,
-  );
+  expect(findings).toEqual([]);
+  // Tab and Shift+Tab are both held in the same dialog: one warning.
+  expect(warnings).toEqual([
+    expect.stringMatching(
+      /^the dialog that keeps focus inside \.ui-dialog does not close on Escape/,
+    ),
+  ]);
 });
