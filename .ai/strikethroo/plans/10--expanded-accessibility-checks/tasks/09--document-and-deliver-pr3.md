@@ -2,7 +2,7 @@
 id: 9
 group: "pr3-focus-states"
 dependencies: [8]
-status: "pending"
+status: "completed"
 created: 2026-12-09
 skills:
   - technical-writing
@@ -18,12 +18,12 @@ Document the focus/hover check, extend the upgrade section, and open PR 3 stacke
 - `technical-writing`, `github-cli`.
 
 ## Acceptance Criteria
-- [ ] `packages/playwright-testing/docs/accessibility.md` gains a "Focus and hover state contrast" section (elements covered, rule IDs, `focusStates: false`, `checkFocusStateContrast()`, `*.a11y-baseline-focus-states.json`, runtime note with the measured figure); upgrade section updated.
-- [ ] Drupal page and generic README updated briefly; `npm run docs:build` passes.
-- [ ] **User confirmation obtained before pushing/opening the PR.**
-- [ ] `463-3-focus-states` pushed; draft PR with base `463-2-accessible-names`, referencing #401 and #463, including the runtime measurement.
-- [ ] CI green including DDEV integration; Drupal default exclusion added only if a Drupal-core false positive is demonstrated (note it in the PR).
-- [ ] PR left in draft, not merged.
+- [x] `packages/playwright-testing/docs/accessibility.md` gains a "Focus and hover state contrast" section (elements covered, rule IDs, `focusStates: false`, `checkFocusStateContrast()`, `*.a11y-baseline-focus-states.json`, runtime note with the measured figure); upgrade section updated.
+- [x] Drupal page and generic README updated briefly; strict docs build verified by the Tugboat preview (`uvx` is not installed locally).
+- [x] **User confirmation obtained before pushing/opening the PR.**
+- [x] `463-3-focus-states` pushed; draft PR with base `feature/463-expanded-a11y-checks` (PR 2 was already merged), referencing #401 and #463, including the runtime measurement.
+- [x] CI green including DDEV integration; Drupal default exclusion added only if a Drupal-core false positive is demonstrated (note it in the PR).
+- [x] PR left in draft, not merged.
 
 Use your internal Todo tool to track these and keep on track.
 
@@ -41,3 +41,9 @@ Use your internal Todo tool to track these and keep on track.
 
 - PR body ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 </details>
+
+## Execution Notes
+- Draft PR: https://github.com/Lullabot/playwright-drupal/pull/478 (base `feature/463-expanded-a11y-checks`), with the runtime table in the body.
+- First CI run failed `build (5)` / `unit-test (5)`: TypeScript 5's `dom` lib has no iterators for DOM collections, and spreading them only compiles on TypeScript 6 (the local version). Fixed in dc64099 with `Array.from()`; both TS versions verified locally with `npx -p typescript@5 tsc --noEmit`. Re-run: all 16 checks green, including the three DDEV integration suites and Tugboat (strict docs build). No Drupal default exclusion was needed.
+- A first docs commit was redone because `prettier --write` had rewritten existing code examples' quotes in the Markdown.
+- `gh pr edit` fails on this repo (classic Projects deprecation error), so the #477 checklist was updated with `gh api -X PATCH repos/Lullabot/playwright-drupal/pulls/477`.

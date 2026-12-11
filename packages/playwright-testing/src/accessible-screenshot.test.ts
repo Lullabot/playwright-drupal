@@ -96,10 +96,12 @@ vi.mock("./hover", () => ({ clearHover: mockClearHover }));
 const {
   mockCollectAccessibleNameFindings,
   mockCollectFocusStateContrastFindings,
+  mockCollectKeyboardTrapFindings,
   mockAssertCheckFindings,
 } = vi.hoisted(() => ({
   mockCollectAccessibleNameFindings: vi.fn(),
   mockCollectFocusStateContrastFindings: vi.fn(),
+  mockCollectKeyboardTrapFindings: vi.fn(),
   mockAssertCheckFindings: vi.fn(),
 }));
 vi.mock("./accessible-names", () => ({
@@ -107,6 +109,9 @@ vi.mock("./accessible-names", () => ({
 }));
 vi.mock("./focus-state-contrast", () => ({
   collectFocusStateContrastFindings: mockCollectFocusStateContrastFindings,
+}));
+vi.mock("./keyboard-traps", () => ({
+  collectKeyboardTrapFindings: mockCollectKeyboardTrapFindings,
 }));
 vi.mock("./internal/a11y-check-findings", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -461,12 +466,19 @@ describe("checkAccessibility additional checks", () => {
     targets: ["nav a"],
     description: "Text colour contrast is 1.9:1 when focused",
   };
+  const keyboardFinding = {
+    rule: "keyboard-trap",
+    targets: ["#editor"],
+    description:
+      "Keyboard trap: pressing Tab, focus cannot move past this element",
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockAnalyze.mockResolvedValue(makeAxeResults());
     mockCollectAccessibleNameFindings.mockResolvedValue([nameFinding]);
     mockCollectFocusStateContrastFindings.mockResolvedValue([focusFinding]);
+    mockCollectKeyboardTrapFindings.mockResolvedValue([keyboardFinding]);
     mockAssertCheckFindings.mockResolvedValue(undefined);
   });
 
@@ -495,6 +507,7 @@ describe("checkAccessibility additional checks", () => {
     await checkAccessibility({} as any, makeTestInfo() as any, {
       accessibleNames: false,
       focusStates: false,
+      keyboardTraps: false,
     });
 
     expect(mockCollectAccessibleNameFindings).not.toHaveBeenCalled();
@@ -525,6 +538,7 @@ describe("checkAccessibility additional checks", () => {
   it("skips the focus states check when focusStates is false", async () => {
     await checkAccessibility({} as any, makeTestInfo() as any, {
       focusStates: false,
+      keyboardTraps: false,
     });
 
     expect(mockCollectFocusStateContrastFindings).not.toHaveBeenCalled();
@@ -532,7 +546,69 @@ describe("checkAccessibility additional checks", () => {
     expect(mockAssertCheckFindings.mock.calls[0][1]).toBe("names");
   });
 
-  it("runs names, then focus states, before the hard WCAG assertion can fail", async () => {
+  it("runs the keyboard trap check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectKeyboardTrapFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+      keyboardTrapIframeExclude: [],
+      onWarning: expect.any(Function),
+    });
+    expect(mockAssertCheckFindings).toHaveBeenCalledWith(
+      testInfo,
+      "keyboard",
+      "Keyboard trap check",
+      [keyboardFinding],
+      undefined,
+      expect.any(Set),
+    );
+  });
+
+  it("passes keyboardTrapIframeExclude to the keyboard trap check", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
+
+    expect(mockCollectKeyboardTrapFindings.mock.calls[0][1]).toMatchObject({
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
+  });
+
+  it("adds keyboard trap check warnings as annotations", async () => {
+    mockCollectKeyboardTrapFindings.mockImplementation(
+      async (_page, options) => {
+        options.onWarning("the Tab walk could not be judged");
+        return [];
+      },
+    );
+    const testInfo = makeTestInfo();
+
+    await checkAccessibility({} as any, testInfo as any);
+
+    expect(testInfo.annotations).toContainEqual({
+      type: "Accessibility warning",
+      description: "Keyboard trap check: the Tab walk could not be judged",
+    });
+  });
+
+  it("skips the keyboard trap check when keyboardTraps is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      keyboardTraps: false,
+    });
+
+    expect(mockCollectKeyboardTrapFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings.mock.calls.map((call) => call[1])).toEqual([
+      "names",
+      "focus-states",
+    ]);
+  });
+
+  it("runs names, focus states, then keyboard traps, before the hard WCAG assertion can fail", async () => {
     const order: string[] = [];
     mockAssertCheckFindings.mockImplementation(async (_testInfo, kind) => {
       order.push(kind);
@@ -548,7 +624,7 @@ describe("checkAccessibility additional checks", () => {
       checkAccessibility({} as any, makeTestInfo() as any),
     ).rejects.toThrow("WCAG violations");
 
-    expect(order).toEqual(["names", "focus-states", "wcag"]);
+    expect(order).toEqual(["names", "focus-states", "keyboard", "wcag"]);
   });
 
   it("does not report a shared baseline entry stale when only the names check matched it", async () => {

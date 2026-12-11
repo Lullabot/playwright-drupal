@@ -27,11 +27,13 @@ import {
   normalizeTarget,
 } from "./internal/a11y-dispatch.js";
 import {
+  annotateCheckWarning,
   assertCheckFindings,
   CHECK_LABELS,
 } from "./internal/a11y-check-findings.js";
 import { collectAccessibleNameFindings } from "./accessible-names.js";
 import { collectFocusStateContrastFindings } from "./focus-state-contrast.js";
+import { collectKeyboardTrapFindings } from "./keyboard-traps.js";
 
 let a11yActionHintShown = false;
 
@@ -233,19 +235,26 @@ export interface AccessibilityOptions {
   focusStates?: boolean;
 
   /**
-   * Run the keyboard trap check (Tab and Shift+Tab walk, plus Escape for open
-   * modal dialogs). It runs after every other check because it can close an
-   * open modal dialog. Default: `true`. Set to `false` to skip it.
-   *
-   * Takes effect once the keyboard trap check ships; until then it is
-   * accepted and ignored.
+   * Run the keyboard trap check (see `checkKeyboardTraps()`): a Tab and a
+   * Shift+Tab walk through the page (only through the open modal dialog,
+   * if there is one), reporting keyboard traps and premature focus loops,
+   * and warning about dialogs that Escape does not close. It runs after every
+   * other check because pressing Escape closes an open modal dialog, which
+   * stays closed. Findings use the `keyboard` baseline kind and honour
+   * `exclude`; walks that cannot be judged reliably add an
+   * `Accessibility warning` annotation instead of failing. It moves focus,
+   * then leaves the page with nothing focused and the scroll position
+   * restored. Default: `true`. Set to `false` to skip it.
    */
   keyboardTraps?: boolean;
 
   /**
-   * CSS selectors of iframes the keyboard trap check should skip rather than
-   * Tab into (for example third-party embeds that manage their own focus).
-   * Default: `[]`.
+   * CSS selectors of iframes the keyboard trap check should not Tab into
+   * (for example third-party embeds that manage their own focus): focus is
+   * moved straight past them. Iframes matching `exclude` are skipped too.
+   * Other iframes are walked as one opaque stop; one whose content keeps
+   * focus for 50 Tab presses is moved past with an `Accessibility warning`
+   * annotation, never a failure. Default: `[]`.
    */
   keyboardTrapIframeExclude?: string[];
 }
@@ -254,8 +263,9 @@ export interface AccessibilityOptions {
  * Run accessibility checks on the current page using axe-core.
  *
  * Runs a best-practice scan (unless bestPracticeMode is 'off'), a WCAG scan,
- * the accessible names check (unless `accessibleNames` is false) and the
- * hover and focus state contrast check (unless `focusStates` is false),
+ * the accessible names check (unless `accessibleNames` is false), the
+ * hover and focus state contrast check (unless `focusStates` is false) and
+ * the keyboard trap check (unless `keyboardTraps` is false),
  * attaching JSON results and asserting on violations via baselines or
  * snapshots. The WCAG assertion is hard and runs last, so the soft checks
  * always report first.
@@ -280,6 +290,8 @@ export async function checkAccessibility(
     screenshotViolations = true,
     accessibleNames = true,
     focusStates = true,
+    keyboardTraps = true,
+    keyboardTrapIframeExclude = [],
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -343,7 +355,6 @@ export async function checkAccessibility(
   //   2. focus states      (`focusStates`,     scan kind "focus-states")
   //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
   //      because the modal Escape test can close an open dialog.
-  //      SEAM: not implemented yet.
   // ---------------------------------------------------------------------
   if (accessibleNames) {
     const findings = await collectAccessibleNameFindings(page, { exclude });
@@ -365,6 +376,23 @@ export async function checkAccessibility(
       testInfo,
       "focus-states",
       CHECK_LABELS["focus-states"],
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  if (keyboardTraps) {
+    const findings = await collectKeyboardTrapFindings(page, {
+      exclude,
+      keyboardTrapIframeExclude,
+      onWarning: (message) =>
+        annotateCheckWarning(testInfo, "keyboard", message),
+    });
+    await assertCheckFindings(
+      testInfo,
+      "keyboard",
+      CHECK_LABELS.keyboard,
       findings,
       baseline,
       sharedBaselineMatches,

@@ -295,25 +295,25 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 08: Focus and hover state contrast check (depends on: 07)
 
-### Phase 8: Deliver PR 3
+### ✅ Phase 8: Deliver PR 3
 **Parallel Tasks:**
-- Task 09: Document and deliver PR 3 (depends on: 08)
+- ✔️ Task 09: Document and deliver PR 3 (depends on: 08)
 
-### Phase 9: Keyboard Walk (PR 4)
+### ✅ Phase 9: Keyboard Walk (PR 4)
 **Parallel Tasks:**
-- Task 10: Keyboard walk engine (depends on: 09)
+- ✔️ Task 10: Keyboard walk engine (depends on: 09)
 
-### Phase 10: Trap Detection (PR 4)
+### ✅ Phase 10: Trap Detection (PR 4)
 **Parallel Tasks:**
-- Task 11: Trap and premature-loop detection, default-on wiring (depends on: 10)
+- ✔️ Task 11: Trap and premature-loop detection, default-on wiring (depends on: 10)
 
-### Phase 11: Modal Dialogs (PR 4)
+### ✅ Phase 11: Modal Dialogs (PR 4)
 **Parallel Tasks:**
-- Task 12: Modal dialog containment and Escape check (depends on: 11)
+- ✔️ Task 12: Modal dialog containment and Escape check (depends on: 11)
 
-### Phase 12: Iframe Fallback (PR 4)
+### ✅ Phase 12: Iframe Fallback (PR 4)
 **Parallel Tasks:**
-- Task 13: Iframe fallback for the keyboard walk (depends on: 12)
+- ✔️ Task 13: Iframe fallback for the keyboard walk (depends on: 12)
 
 ### Phase 13: Deliver PR 4 and Hand Off
 **Parallel Tasks:**

@@ -114,6 +114,22 @@ export async function assertCheckFindings(
 }
 
 /**
+ * Record something a check could not judge reliably as an
+ * `Accessibility warning` annotation, prefixed with the check's label.
+ * Warnings never fail the test.
+ */
+export function annotateCheckWarning(
+  testInfo: TestInfo,
+  kind: CheckScanKind,
+  message: string,
+): void {
+  testInfo.annotations.push({
+    type: "Accessibility warning",
+    description: `${CHECK_LABELS[kind]}: ${message}`,
+  });
+}
+
+/**
  * True when `el` or one of its ancestors matches any of `selectors` (the
  * `exclude` option). Self-contained so it can be passed straight to the
  * browser, e.g. `await locator.evaluate(isExcluded, exclude)`.
