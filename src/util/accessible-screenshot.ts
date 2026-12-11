@@ -1,6 +1,14 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
+import type {
+  AccessibleNamesOptions,
+  FocusStateContrastOptions,
+  KeyboardTrapOptions,
+} from "@lullabot/playwright-testing";
 import {
   checkAccessibility as checkGenericAccessibility,
+  checkAccessibleNames as checkGenericAccessibleNames,
+  checkFocusStateContrast as checkGenericFocusStateContrast,
+  checkKeyboardTraps as checkGenericKeyboardTraps,
   normalizeTarget,
   takeAccessibleScreenshot as takeGenericAccessibleScreenshot,
 } from "@lullabot/playwright-testing";
@@ -13,7 +21,13 @@ import {
 
 export type { AccessibilityOptions, ScreenshotOptions } from "../drupal-preset";
 export type {
+  AccessibleNameFinding,
+  AccessibleNamesOptions,
+  FocusStateContrastFinding,
+  FocusStateContrastOptions,
   InteractionState,
+  KeyboardTrapFinding,
+  KeyboardTrapOptions,
   ScreenshotInteractionState,
   ScreenshotStabilizationOptions,
 } from "@lullabot/playwright-testing";
@@ -29,6 +43,54 @@ export async function checkAccessibility(
     accessibility: options,
   });
   return checkGenericAccessibility(page, testInfo, configured.accessibility);
+}
+
+/**
+ * Run the generic accessible names check with Drupal defaults applied.
+ *
+ * There are no Drupal-specific defaults for this check: the Drupal default
+ * exclusions target the axe best-practice and WCAG scans only, and
+ * `checkAccessibility()` above likewise passes only `exclude` to this check.
+ * The wrapper keeps the standalone check consistent with that and gives
+ * Drupal consumers one import location for every check.
+ */
+export async function checkAccessibleNames(
+  page: Page,
+  testInfo: TestInfo,
+  options?: AccessibleNamesOptions,
+) {
+  return checkGenericAccessibleNames(page, testInfo, options);
+}
+
+/**
+ * Run the generic hover and focus state contrast check with Drupal defaults
+ * applied.
+ *
+ * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
+ * for this check; the wrapper gives Drupal consumers one import location
+ * for every check.
+ */
+export async function checkFocusStateContrast(
+  page: Page,
+  testInfo: TestInfo,
+  options?: FocusStateContrastOptions,
+) {
+  return checkGenericFocusStateContrast(page, testInfo, options);
+}
+
+/**
+ * Run the generic keyboard trap check with Drupal defaults applied.
+ *
+ * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
+ * for this check; the wrapper gives Drupal consumers one import location
+ * for every check.
+ */
+export async function checkKeyboardTraps(
+  page: Page,
+  testInfo: TestInfo,
+  options?: KeyboardTrapOptions,
+) {
+  return checkGenericKeyboardTraps(page, testInfo, options);
 }
 
 /** Capture through the generic implementation with Drupal stabilization defaults. */

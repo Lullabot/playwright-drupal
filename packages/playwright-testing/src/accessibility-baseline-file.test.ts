@@ -13,6 +13,7 @@ import {
   snapshotExists,
   writeBaselineFile,
 } from "./accessibility-baseline-file";
+import { isFindingsOnlyScanKind } from "./internal/a11y-dispatch";
 
 function makeTestInfo(opts: {
   dir: string;
@@ -73,6 +74,42 @@ describe("accessibility-baseline-file", () => {
       const ti = makeTestInfo({ dir: tmpDir });
       const path2 = baselineFilePath(ti, "wcag", 2);
       expect(path2).toContain("-2.a11y-baseline.json");
+    });
+
+    it("gives each new check kind its own file suffix and independent counter", () => {
+      const ti = makeTestInfo({ dir: tmpDir });
+      try {
+        const kinds = [
+          ["names", "a11y-baseline-names"],
+          ["focus-states", "a11y-baseline-focus-states"],
+          ["keyboard", "a11y-baseline-keyboard"],
+        ] as const;
+        // Interleave kinds so a shared counter would be detected.
+        for (const call of [1, 2]) {
+          for (const [kind, suffix] of kinds) {
+            const n = nextAccessibilityScanCount(ti, kind);
+            expect(n).toBe(call);
+            expect(baselineFilePath(ti, kind, n)).toBe(
+              path.join(
+                tmpDir,
+                `standalone-accessibility-check-works-${call}.${suffix}.json`,
+              ),
+            );
+          }
+        }
+      } finally {
+        resetAccessibilityScanCounts(ti);
+      }
+    });
+  });
+
+  describe("isFindingsOnlyScanKind", () => {
+    it("applies findings-only seeding to the new check kinds only", () => {
+      expect(isFindingsOnlyScanKind("wcag")).toBe(false);
+      expect(isFindingsOnlyScanKind("best-practice")).toBe(false);
+      expect(isFindingsOnlyScanKind("names")).toBe(true);
+      expect(isFindingsOnlyScanKind("focus-states")).toBe(true);
+      expect(isFindingsOnlyScanKind("keyboard")).toBe(true);
     });
   });
 

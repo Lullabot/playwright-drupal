@@ -21,22 +21,25 @@ import {
   type ScreenshotInteractionState,
 } from "./interaction-states.js";
 import axe from "axe-core";
+import { type AccessibilityBaseline } from "./accessibility-baseline.js";
 import {
-  type AccessibilityBaseline,
-  type AccessibilityBaselineEntry,
-  validateAccessibilityBaseline,
-} from "./accessibility-baseline.js";
+  dispatchAssertion,
+  normalizeTarget,
+} from "./internal/a11y-dispatch.js";
 import {
-  baselineFilePath,
-  buildSeed,
-  nextAccessibilityScanCount,
-  readBaselineFile,
-  ScanKind,
-  snapshotExists,
-  writeBaselineFile,
-} from "./accessibility-baseline-file.js";
+  annotateCheckWarning,
+  assertCheckFindings,
+  CHECK_LABELS,
+} from "./internal/a11y-check-findings.js";
+import { collectAccessibleNameFindings } from "./accessible-names.js";
+import { collectFocusStateContrastFindings } from "./focus-state-contrast.js";
+import { collectKeyboardTrapFindings } from "./keyboard-traps.js";
 
 let a11yActionHintShown = false;
+
+// `normalizeTarget()` is public API; its implementation lives beside the
+// internal dispatcher that also uses it.
+export { normalizeTarget };
 
 export type {
   InteractionState,
@@ -213,13 +216,59 @@ export interface AccessibilityOptions {
    * Default: true.
    */
   screenshotViolations?: boolean;
+
+  /**
+   * Run the accessible-name check (see `checkAccessibleNames()`) after the
+   * axe scans. Findings use the `names` baseline kind and honour `exclude`.
+   * Default: `true`. Set to `false` to skip it.
+   */
+  accessibleNames?: boolean;
+
+  /**
+   * Run the hover and focus state colour contrast check (see
+   * `checkFocusStateContrast()`) after the accessible names check. Findings
+   * use the `focus-states` baseline kind and honour `exclude`. It moves the
+   * pointer and focus, then leaves the page with no hover, nothing focused
+   * and the scroll position restored. Default: `true`. Set to `false` to
+   * skip it.
+   */
+  focusStates?: boolean;
+
+  /**
+   * Run the keyboard trap check (see `checkKeyboardTraps()`): a Tab and a
+   * Shift+Tab walk through the page (only through the open modal dialog,
+   * if there is one), reporting keyboard traps and premature focus loops,
+   * and warning about dialogs that Escape does not close. It runs after every
+   * other check because pressing Escape closes an open modal dialog, which
+   * stays closed. Findings use the `keyboard` baseline kind and honour
+   * `exclude`; walks that cannot be judged reliably add an
+   * `Accessibility warning` annotation instead of failing. It moves focus,
+   * then leaves the page with nothing focused and the scroll position
+   * restored. Default: `true`. Set to `false` to skip it.
+   */
+  keyboardTraps?: boolean;
+
+  /**
+   * CSS selectors of iframes the keyboard trap check should not Tab into
+   * (for example third-party embeds that manage their own focus): focus is
+   * moved straight past them. Iframes matching `exclude` are skipped too.
+   * Other iframes are walked as one opaque stop; one whose content keeps
+   * focus for 50 Tab presses is moved past with an `Accessibility warning`
+   * annotation, never a failure. Default: `[]`.
+   */
+  keyboardTrapIframeExclude?: string[];
 }
 
 /**
  * Run accessibility checks on the current page using axe-core.
  *
- * Runs a best-practice scan (unless bestPracticeMode is 'off') and a WCAG scan,
- * attaching JSON results and asserting on violations via snapshots.
+ * Runs a best-practice scan (unless bestPracticeMode is 'off'), a WCAG scan,
+ * the accessible names check (unless `accessibleNames` is false), the
+ * hover and focus state contrast check (unless `focusStates` is false) and
+ * the keyboard trap check (unless `keyboardTraps` is false),
+ * attaching JSON results and asserting on violations via baselines or
+ * snapshots. The WCAG assertion is hard and runs last, so the soft checks
+ * always report first.
  *
  * @param page The Page fixture from the test.
  * @param testInfo The testInfo object from the test.
@@ -239,6 +288,10 @@ export async function checkAccessibility(
     rules,
     baseline,
     screenshotViolations = true,
+    accessibleNames = true,
+    focusStates = true,
+    keyboardTraps = true,
+    keyboardTrapIframeExclude = [],
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -253,9 +306,15 @@ export async function checkAccessibility(
     testInfo.annotations.push({ type: "@a11y" });
   }
 
-  // An in-code baseline is shared by both scans. Track matches across this
-  // check so that a rule detected by either scan is not reported as stale.
+  // An in-code baseline is shared by every scan and check. Track matches
+  // across this call so that an entry matched by any of them is not reported
+  // as stale.
   const sharedBaselineMatches = new Set<number>();
+
+  // Scan first, assert last: every soft-asserted scan and check runs before
+  // the hard WCAG assertion, so a WCAG failure cannot stop the later checks,
+  // and the WCAG assertion (which reports stale shared baseline entries)
+  // sees the matches of every check.
 
   if (bestPracticeMode !== "off") {
     const bpResults = await runBestPracticeScan(page, testInfo, {
@@ -288,6 +347,59 @@ export async function checkAccessibility(
     await screenshotViolatingElements(page, testInfo, wcagScanResults);
   }
 
+  // ---------------------------------------------------------------------
+  // Additional checks (plan 10, epic #463), in this order, each honouring
+  // its opt-out option and `exclude`, each soft-asserted through
+  // `assertCheckFindings()` with the shared baseline matches:
+  //   1. accessible names  (`accessibleNames`, scan kind "names")
+  //   2. focus states      (`focusStates`,     scan kind "focus-states")
+  //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
+  //      because the modal Escape test can close an open dialog.
+  // ---------------------------------------------------------------------
+  if (accessibleNames) {
+    const findings = await collectAccessibleNameFindings(page, { exclude });
+    await assertCheckFindings(
+      testInfo,
+      "names",
+      CHECK_LABELS.names,
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  if (focusStates) {
+    const findings = await collectFocusStateContrastFindings(page, {
+      exclude,
+    });
+    await assertCheckFindings(
+      testInfo,
+      "focus-states",
+      CHECK_LABELS["focus-states"],
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  if (keyboardTraps) {
+    const findings = await collectKeyboardTrapFindings(page, {
+      exclude,
+      keyboardTrapIframeExclude,
+      onWarning: (message) =>
+        annotateCheckWarning(testInfo, "keyboard", message),
+    });
+    await assertCheckFindings(
+      testInfo,
+      "keyboard",
+      CHECK_LABELS.keyboard,
+      findings,
+      baseline,
+      sharedBaselineMatches,
+    );
+  }
+
+  // The hard WCAG assertion runs last; see "Scan first, assert last" above.
   await dispatchAssertion(
     {
       testInfo,
@@ -299,87 +411,6 @@ export async function checkAccessibility(
     baseline,
     sharedBaselineMatches,
   );
-}
-
-interface ScanContext {
-  testInfo: TestInfo;
-  results: axe.AxeResults;
-  scan: ScanKind;
-  expectFn: typeof expect | typeof expect.soft;
-  scanLabel: string;
-}
-
-/**
- * Dispatch the assertion for one scan to the correct mode:
- *
- * 1. Explicit in-code `baseline` option -> baseline mode (existing behaviour).
- * 2. A snapshot file already exists on disk for this test -> snapshot mode
- *    (existing behaviour, preserves all previously committed snapshots).
- * 3. Playwright is in explicit snapshot-update mode (`all`/`changed`, set via
- *    `--update-snapshots`) -> snapshot mode (Playwright will create the
- *    snapshot). `'missing'` is Playwright's default config value and does NOT
- *    indicate explicit user intent, so it falls through to baseline mode.
- * 4. Otherwise -> on-disk baseline mode. If the JSON file exists, load and
- *    match against it. If it does not, seed it. On CI seeding fails the
- *    test (matching Playwright's missing-snapshot behaviour); locally,
- *    seeding passes so the first run is green.
- */
-async function dispatchAssertion(
-  ctx: ScanContext,
-  inCodeBaseline?: AccessibilityBaseline,
-  sharedBaselineMatches?: Set<number>,
-): Promise<void> {
-  if (inCodeBaseline) {
-    return assertBaseline(ctx, inCodeBaseline, sharedBaselineMatches);
-  }
-
-  if (await snapshotExists(ctx.testInfo)) {
-    return assertSnapshot(ctx);
-  }
-
-  const update = ctx.testInfo.config?.updateSnapshots;
-  if (update === "all" || update === "changed") {
-    return assertSnapshot(ctx);
-  }
-
-  const callCount = nextAccessibilityScanCount(ctx.testInfo, ctx.scan);
-  const filePath = baselineFilePath(ctx.testInfo, ctx.scan, callCount);
-
-  const existing = await readBaselineFile(filePath);
-  if (existing) {
-    return assertBaseline(ctx, existing.violations);
-  }
-
-  // Seed and either pass (local) or fail (CI).
-  const normalized = extractNormalizedViolations(ctx.results);
-  const seedViolations: AccessibilityBaselineEntry[] = normalized.map((v) => ({
-    rule: v.rule,
-    targets: v.targets,
-    reason: "TODO",
-    willBeFixedIn: "TODO",
-  }));
-  const seed = buildSeed(seedViolations);
-  await writeBaselineFile(filePath, seed);
-  await ctx.testInfo.attach(`a11y-${ctx.scan}-baseline-seed`, {
-    path: filePath,
-    contentType: "application/json",
-  });
-
-  if (process.env.CI) {
-    const message = `${ctx.scanLabel}: a11y baseline file was missing for this test. Seeded to ${filePath} — download the attached file from CI artifacts (or re-run locally) and commit it before merging.`;
-    ctx.expectFn(null, message).toBe("a11y baseline file present");
-    return;
-  }
-
-  ctx.testInfo.annotations.push({
-    type: "Accessibility",
-    description:
-      seed.violations.length === 0
-        ? `${ctx.scanLabel}: a11y baseline seeded at ${filePath} (no violations).`
-        : `${ctx.scanLabel}: a11y baseline seeded at ${filePath} with ${seed.violations.length} entries — fill in reason/willBeFixedIn before committing.`,
-  });
-  // A local seed is deliberately permissive and contains TODO metadata. The
-  // next run validates the committed file before treating entries as waivers.
 }
 
 /**
@@ -499,109 +530,6 @@ async function screenshotViolatingElements(
       document.querySelector("style[data-a11y-highlight]")?.remove();
     });
   }
-}
-
-/**
- * Assert violations against a baseline allowlist (in-code or on-disk).
- */
-function assertBaseline(
-  ctx: ScanContext,
-  baseline: AccessibilityBaseline,
-  sharedBaselineMatches?: Set<number>,
-) {
-  validateAccessibilityBaseline(baseline);
-  const { testInfo, results, scanLabel, expectFn } = ctx;
-  const allViolations = extractNormalizedViolations(results);
-  const matchedBaselineIndices = new Set<number>();
-  const unmatchedViolations: typeof allViolations = [];
-
-  for (const violation of allViolations) {
-    const baselineIndex = baseline.findIndex((entry) => {
-      if (entry.rule !== violation.rule) return false;
-      // Check for at least one overlapping normalized target.
-      return entry.targets.some((baselineTarget) =>
-        violation.targets.some(
-          (violationTarget) => violationTarget === baselineTarget,
-        ),
-      );
-    });
-
-    if (baselineIndex >= 0) {
-      matchedBaselineIndices.add(baselineIndex);
-      sharedBaselineMatches?.add(baselineIndex);
-      const entry = baseline[baselineIndex];
-      testInfo.annotations.push({
-        type: "Baselined a11y violation",
-        description: `${entry.rule}: ${entry.reason} — ${entry.willBeFixedIn}`,
-      });
-    } else {
-      unmatchedViolations.push(violation);
-    }
-  }
-
-  // The WCAG scan always runs last, even when best-practice is disabled.
-  // Report shared entries once after both scans have contributed matches,
-  // before the hard assertion can throw. On-disk baselines belong to one
-  // scan and continue to report stale entries independently.
-  if (!sharedBaselineMatches || ctx.scan === "wcag") {
-    const matches = sharedBaselineMatches ?? matchedBaselineIndices;
-    baseline.forEach((entry, idx) => {
-      if (!matches.has(idx)) {
-        testInfo.annotations.push({
-          type: "Stale a11y baseline entry",
-          description: `${entry.rule} on ${entry.targets.join(", ")} — no longer detected`,
-        });
-      }
-    });
-  }
-
-  // Summary annotation for baseline mode.
-  const baselinedCount = matchedBaselineIndices.size;
-  testInfo.annotations.push({
-    type: "Accessibility",
-    description: `${scanLabel}: ${unmatchedViolations.length} new violations (${baselinedCount} baselined)`,
-  });
-
-  // Fail on unmatched violations with detailed output.
-  if (unmatchedViolations.length > 0) {
-    const details = formatViolationDetails(results, unmatchedViolations);
-    expectFn(null, details).toBe("no accessibility violations");
-  }
-}
-
-/**
- * Assert via snapshot comparison (legacy mode for tests with committed snapshots).
- */
-async function assertSnapshot(ctx: ScanContext) {
-  const { testInfo, results, scan, expectFn } = ctx;
-
-  // Match the legacy summary annotation phrasing for WCAG; best-practice's
-  // pre-existing summary annotation is emitted in runBestPracticeScan.
-  if (scan === "wcag") {
-    testInfo.annotations.push({
-      type: "Accessibility",
-      description: `WCAG scan: ${results.violations.length} violations (${results.passes.length} rules passed)`,
-    });
-
-    // If there are violations, attach baseline suggestions and push annotation.
-    if (results.violations.length > 0) {
-      const allViolations = extractNormalizedViolations(results);
-      const suggestions = allViolations
-        .map((v) => formatBaselineSuggestion(v))
-        .join("\n");
-      await testInfo.attach("a11y-baseline-suggestions", {
-        body: suggestions,
-        contentType: "text/plain",
-      });
-      testInfo.annotations.push({
-        type: "Accessibility",
-        description:
-          "To manage violations explicitly, switch to baseline mode. See a11y-baseline-suggestions attachment.",
-      });
-    }
-  }
-
-  return expectFn(violationFingerprints(results)).toMatchSnapshot();
 }
 
 /**
@@ -799,118 +727,4 @@ export async function takeAccessibleScreenshot(
       }
     }
   }
-}
-
-/**
- * Normalize a single CSS selector target for stable comparison.
- *
- * Replaces unique numeric HTML IDs and aria-labelledby suffixes with
- * a stable placeholder so that snapshots and baseline matching are
- * deterministic across runs.
- */
-export function normalizeTarget(target: string | string[]): string | string[] {
-  const uniqueHtmlID = /(#[^#]*)--\d+/;
-  const ariaLabelledById = /(aria-labelledby="[^"]+)--\d+"/;
-  if (typeof target === "string") {
-    return target
-      .replace(uniqueHtmlID, "$1--UNIQUE-ID")
-      .replace(ariaLabelledById, '$1--UNIQUE-ID"');
-  }
-  return target;
-}
-
-interface NormalizedViolation {
-  rule: string;
-  targets: string[];
-  description: string;
-  impact: string;
-  helpUrl: string;
-}
-
-/**
- * Extract violations from axe results and normalize their targets into
- * flat, deduplicated CSS selector strings.
- */
-function extractNormalizedViolations(
-  results: axe.AxeResults,
-): NormalizedViolation[] {
-  return results.violations.map((violation) => {
-    const flatTargets: string[] = [];
-    for (const node of violation.nodes) {
-      for (const target of node.target) {
-        const normalized = normalizeTarget(target);
-        const str =
-          typeof normalized === "string" ? normalized : normalized.join(" ");
-        if (!flatTargets.includes(str)) {
-          flatTargets.push(str);
-        }
-      }
-    }
-    return {
-      rule: violation.id,
-      targets: flatTargets,
-      description: violation.description,
-      impact: violation.impact ?? "unknown",
-      helpUrl: violation.helpUrl,
-    };
-  });
-}
-
-/**
- * Format a single violation as a copy-pasteable baseline entry.
- */
-function formatBaselineSuggestion(violation: NormalizedViolation): string {
-  const targetsStr = violation.targets.map((t) => `'${t}'`).join(", ");
-  return `{
-  rule: '${violation.rule}',
-  targets: [${targetsStr}],
-  reason: '',  // TODO: explain why this is accepted
-  willBeFixedIn: '',  // TODO: link to tracking ticket
-},`;
-}
-
-/**
- * Format detailed failure output for unmatched violations, including
- * copy-pasteable baseline entries.
- */
-function formatViolationDetails(
-  results: axe.AxeResults,
-  violations: NormalizedViolation[],
-): string {
-  const lines: string[] = [];
-  for (const v of violations) {
-    const targetsStr = JSON.stringify(v.targets);
-    lines.push(`Accessibility violation (${v.impact}): ${v.rule}`);
-    lines.push(`  ${v.description}`);
-    lines.push(`  Help: ${v.helpUrl}`);
-    lines.push(`  Targets: ${targetsStr}`);
-    lines.push("");
-    lines.push("  Add to your baseline to accept this violation:");
-    lines.push("  " + formatBaselineSuggestion(v).split("\n").join("\n  "));
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-
-/**
- * Filter violations down to stable elements.
- *
- * If we try to create a snapshot of the entire report, it will fail on random
- * unique HTML IDs.
- *
- * @param accessibilityScanResults
- */
-function violationFingerprints(accessibilityScanResults: axe.AxeResults) {
-  const violationFps = accessibilityScanResults.violations.map((violation) => ({
-    rule: violation.id,
-    // These are CSS selectors which uniquely identify each element with
-    // a violation of the rule in question.
-    targets: violation.nodes.map((node) =>
-      node.target.map((target) => {
-        return normalizeTarget(target);
-      }),
-    ),
-  }));
-
-  return JSON.stringify(violationFps, null, 2);
 }

@@ -60,6 +60,88 @@ The `a11y` fixture is Drupal-package functionality. It exposes:
 - `a11y.screenshot(options, scrollLocator, locator)` as shorthand for
   `takeAccessibleScreenshot(page, testInfo, options, scrollLocator, locator)`.
 
+## Accessible names
+
+`checkAccessibility()`, `takeAccessibleScreenshot()`, and `a11y.check()` also
+run the [accessible names check](../generic-playwright-utilities/accessibility.md#accessible-names),
+which flags links that share a name but go to different URLs. Drupal's "Read
+more" teaser links usually include the node title as visually hidden text, so
+they have distinct names and pass. The Drupal package also exports
+`checkAccessibleNames()` to run the check on its own. See
+[Upgrading to the next major version](../generic-playwright-utilities/accessibility.md#upgrading-to-the-next-major-version)
+for what changes when you upgrade.
+
+## Focus and hover state contrast
+
+The same functions also run the
+[focus and hover state contrast check](../generic-playwright-utilities/accessibility.md#focus-and-hover-state-contrast),
+which hovers and focuses each link, button, and form control and reports text
+that fails colour contrast only in those states. Drupal's default exclusions
+apply only to the axe scans, not to this check. The Drupal package also exports
+`checkFocusStateContrast()` to run the check on its own. On very large pages,
+read the [runtime notes](../generic-playwright-utilities/accessibility.md#runtime).
+
+## Keyboard traps
+
+The same functions also run the
+[keyboard trap check](../generic-playwright-utilities/accessibility.md#keyboard-traps),
+which walks the page with Tab and Shift+Tab and reports focus that cannot move
+on. As with the focus check, Drupal's default exclusions apply only to the axe
+scans, not to this check. The Drupal package also exports
+`checkKeyboardTraps()` to run the check on its own.
+
+Drupal's modal dialogs set `aria-modal="true"`, so with one open the check
+walks only the dialog and then tests that Escape releases focus. A dialog is
+only checked while it is open, so open it first, then check again. These are
+examples to try in your own project:
+
+- the Media Library dialog, opened from a media field's "Add media" button;
+- the Layout Builder off-canvas tray, opened from "Configure section" or a
+  block's "Configure" link; and
+- a dialog opened from a CKEditor 5 toolbar button, such as the Media Library
+  opened by "Insert Media".
+
+```typescript
+import { expect, test } from '@packages/playwright-drupal';
+
+test('media library dialog', async ({ page, a11y }) => {
+  await page.goto('/node/add/article');
+  await a11y.check();
+
+  await page.getByRole('button', { name: 'Add media' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await a11y.check();
+});
+```
+
+A dialog that closes on Escape is closed when the check finishes, so open it
+again if the test goes on to use it.
+
+CKEditor 5 keeps Tab inside the editor in some places, such as table cells,
+code blocks, and lists, where Tab indents or moves between cells. If the check
+reports a trap inside the editor because of this, exclude the editing area or
+baseline the finding with a reason:
+
+```typescript
+await a11y.check({ exclude: ['.ck-editor__editable'] });
+```
+
+`exclude` applies to every scan and check, so this also stops the axe scans
+from checking the editor's content. To exclude the editor from the keyboard
+trap check only, turn that check off in `a11y.check()` and run it on its own:
+
+```typescript
+import { checkKeyboardTraps, test } from '@packages/playwright-drupal';
+
+test('article form', async ({ page, a11y }, testInfo) => {
+  await page.goto('/node/add/article');
+  await a11y.check({ keyboardTraps: false });
+  await checkKeyboardTraps(page, testInfo, {
+    exclude: ['.ck-editor__editable'],
+  });
+});
+```
+
 ## Baselines and reports
 
 Baseline files, first-run seeding, accessibility annotations, violation
