@@ -31,8 +31,9 @@ provide them.
 
 - `@lullabot/playwright-testing` exports screenshot stabilization,
   accessibility checks and baselines (axe WCAG and best-practice scans, plus
-  an accessible names check for duplicate link names and a focus and hover
-  state contrast check), visual-diff definitions, interaction and
+  an accessible names check for duplicate link names, a focus and hover state
+  contrast check, and a keyboard trap check), visual-diff definitions,
+  interaction and
   pseudo-state helpers, `openAllDetails()`, CKEditor 5 editing, reusable mocks,
   and the `suppressWebKitAutofocus()` init script (installed explicitly in WebKit
   contexts).

@@ -23,9 +23,9 @@ test('about page is accessible', async ({ page }, testInfo) => {
 ```
 
 `checkAccessibility()` runs a best-practice scan, a WCAG scan, the
-[accessible names check](#accessible-names), and the
-[focus and hover state contrast check](#focus-and-hover-state-contrast). The
-WCAG assertion runs last, so
+[accessible names check](#accessible-names), the
+[focus and hover state contrast check](#focus-and-hover-state-contrast), and
+the [keyboard trap check](#keyboard-traps). The WCAG assertion runs last, so
 the other checks always report even when WCAG violations fail the test. It
 adds an `@a11y` annotation, attaches the complete axe results, and attaches a
 full-page screenshot with WCAG violations outlined in red. Set
@@ -54,6 +54,8 @@ The most useful `AccessibilityOptions` are:
 | `screenshotViolations` | `true` | Attach a highlighted screenshot when WCAG violations exist. |
 | `accessibleNames` | `true` | Set to `false` to skip the accessible names check. |
 | `focusStates` | `true` | Set to `false` to skip the focus and hover state contrast check. |
+| `keyboardTraps` | `true` | Set to `false` to skip the keyboard trap check. |
+| `keyboardTrapIframeExclude` | `[]` | Iframes the keyboard trap check moves focus past instead of walking. |
 
 ## On-disk baselines
 
@@ -252,6 +254,138 @@ check then cannot tell which elements share hover and focus rules. Use
   `@media (hover: hover)`, so hover styles inside that media query are not
   checked there.
 
+## Keyboard traps
+
+WCAG 2.1.2 (No Keyboard Trap) requires that keyboard users can move focus
+away from every component they can reach. The keyboard trap check presses Tab
+from the top of the page until focus comes back round, then does the same
+with Shift+Tab, recording each element that receives focus. It reports:
+
+- `keyboard-trap`: focus reaches an element, or a group of elements, and
+  further presses never move it on. A trap found in both directions is one
+  finding.
+- `keyboard-focus-loop`: focus returns to the top of the page before reaching
+  every focusable element, and the missed elements cannot be reached in the
+  other direction either. The targets are the elements that were never
+  reached.
+- `keyboard-modal-escape`: a modal dialog is open, and pressing Escape neither
+  closes it nor moves focus out of it.
+
+Every trap and loop is confirmed by a second walk before it is reported. When
+the check cannot reach a verdict, for example because focus was still reaching
+new elements when the press budget ran out, it adds an `Accessibility warning`
+annotation instead of failing.
+
+These patterns pass, because keyboard users can still leave them:
+
+- composite widgets with a single Tab stop and arrow keys inside, such as
+  radio groups, tab lists, menus, toolbars, and grids;
+- non-modal dialogs and popovers where Tab moves from the trigger into the
+  dialog and then onwards; and
+- dialogs that keep Tab inside but close, or release focus, on Escape.
+
+`checkAccessibility()` runs the check by default, after all the other checks.
+Set `keyboardTraps: false` to skip it, or call `checkKeyboardTraps()` to run
+it on its own:
+
+```typescript
+import { test } from '@playwright/test';
+import { checkKeyboardTraps } from '@lullabot/playwright-testing';
+
+test('keyboard users can leave every widget', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await checkKeyboardTraps(page, testInfo, { exclude: ['.code-editor'] });
+});
+```
+
+Findings fail the test softly and use their own baseline file, such as
+`home-page-1.a11y-baseline-keyboard.json`. As with the other additional
+checks, the file is only written when there are findings, and an in-code
+`baseline` option is matched too. Elements inside `exclude` selectors are
+never reported, but focus still passes through them as it does for users.
+
+Some widgets keep Tab on purpose: code editors, text areas where Tab indents,
+and rich-text editors inside tables or lists. WCAG allows this when users are
+told how to leave. Exclude those widgets, or baseline the finding with a
+reason.
+
+The check moves focus and scrolls the page. Afterwards nothing is focused and
+the page's scroll position is restored.
+
+### Testing a dialog
+
+The check walks whatever is open when it runs, so a dialog is only checked if
+it is open. Open it, then call `checkAccessibility()` again:
+
+```typescript
+import { expect, test } from '@playwright/test';
+import { checkAccessibility } from '@lullabot/playwright-testing';
+
+test('newsletter dialog', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await checkAccessibility(page, testInfo);
+
+  await page.getByRole('button', { name: 'Subscribe' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await checkAccessibility(page, testInfo);
+});
+```
+
+Each call has its own baseline files, numbered in call order.
+
+With a modal dialog open, only the dialog is walked, and Tab cycling inside it
+is expected rather than reported. The check then presses Escape inside the
+dialog. Focus counts as released if, within half a second, the dialog closes
+or hides or focus moves out of it. **A dialog that closes on Escape is left
+closed**, so open it again if the test goes on to use it.
+
+A modal dialog is any of these:
+
+- a native `<dialog>` opened with `showModal()`;
+- a visible element with `role="dialog"` or `role="alertdialog"` and
+  `aria-modal="true"`; or
+- a visible jQuery UI dialog while a jQuery UI modal overlay is visible.
+
+If several are open, the last visible one in the document is treated as the
+one on top.
+
+### Iframes
+
+The check cannot see inside iframes, cross-origin ones least of all, so each
+iframe counts as one stop and is never reported. If focus is still inside an
+iframe after 50 more Tab presses, the check moves focus past it and adds an
+`Accessibility warning` annotation naming the iframe's selector and `src`. An
+embed that legitimately needs more than 50 presses, such as a long form, gets
+this warning too. To skip an iframe, pass its selector:
+
+```typescript
+await checkAccessibility(page, testInfo, {
+  keyboardTrapIframeExclude: ['iframe[src*="maps.example.com"]'],
+});
+```
+
+Iframes inside `exclude` selectors are skipped too.
+
+### Keyboard check runtime
+
+In Chromium, the check took about 0.2 seconds on a page with about 150
+focusable elements and about 1.3 seconds with about 1,000. Confirming a trap
+takes extra walks: about 3 seconds at 1,000 elements. Pages containing
+iframes are about 25% slower, because focus is read after every press.
+Playwright tracing roughly doubles the time, because every key press is
+recorded as a trace action.
+
+### Keyboard check limitations
+
+- Only Tab and Shift+Tab are pressed. Arrow-key behaviour inside composite
+  widgets is not checked.
+- A script that cancels every Tab press on the page is not reported.
+- A dialog whose closing animation takes longer than half a second can be
+  reported as not releasing focus on Escape.
+- Scroll positions of nested scrolling containers are not restored.
+- In WebKit on macOS, where Tab skips links by default, the check holds Option
+  (Alt) while pressing Tab.
+
 ## Combine accessibility with a stable screenshot
 
 `takeAccessibleScreenshot()` waits for page media and fonts, removes incidental
@@ -288,13 +422,14 @@ The next major version adds checks that run by default inside
 `checkAccessibility()` and `takeAccessibleScreenshot()`:
 
 - the [accessible names check](#accessible-names);
-- the [focus and hover state contrast check](#focus-and-hover-state-contrast).
+- the [focus and hover state contrast check](#focus-and-hover-state-contrast);
+- the [keyboard trap check](#keyboard-traps).
 
 Tests on pages where a new check has findings fail until the issue is fixed or
 baselined. Tests on clean pages need no changes and no new files. To upgrade,
 run the suite locally once, then review and commit the seeded
-`*.a11y-baseline-names.json` and `*.a11y-baseline-focus-states.json` files,
-the same process as for a new test.
+`*.a11y-baseline-names.json`, `*.a11y-baseline-focus-states.json`, and
+`*.a11y-baseline-keyboard.json` files, the same process as for a new test.
 
 To defer a check, opt out of it per call:
 
@@ -302,11 +437,16 @@ To defer a check, opt out of it per call:
 await checkAccessibility(page, testInfo, {
   accessibleNames: false,
   focusStates: false,
+  keyboardTraps: false,
 });
 
 // takeAccessibleScreenshot() takes the same options under `accessibility`.
 await takeAccessibleScreenshot(page, testInfo, {
-  accessibility: { accessibleNames: false, focusStates: false },
+  accessibility: {
+    accessibleNames: false,
+    focusStates: false,
+    keyboardTraps: false,
+  },
 });
 ```
 
@@ -315,7 +455,14 @@ Also note:
 - The minimum `@axe-core/playwright` is now `^4.14.0`. axe-core 4.14 enables
   `label-content-name-mismatch` by default, so the WCAG scan can report new
   findings if your project used an older version.
-- The focus and hover state contrast check adds time to every
-  `checkAccessibility()` call; see [Runtime](#runtime).
+- The focus and hover state contrast check and the keyboard trap check add
+  time to every `checkAccessibility()` call; see [Runtime](#runtime) and
+  [Keyboard check runtime](#keyboard-check-runtime).
+- The keyboard trap check moves focus, and closes an open modal dialog that
+  closes on Escape. Tests that interact with the page after
+  `checkAccessibility()` may need to focus an element or reopen a dialog
+  first; see [Testing a dialog](#testing-a-dialog).
+- Iframes whose content keeps focus produce an `Accessibility warning`
+  annotation, never a failure; see [Iframes](#iframes).
 - The hard WCAG assertion now runs after the new checks, so their soft
   failures are reported alongside a WCAG failure instead of being skipped.
