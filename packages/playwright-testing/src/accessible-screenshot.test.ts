@@ -556,6 +556,7 @@ describe("checkAccessibility additional checks", () => {
 
     expect(mockCollectKeyboardTrapFindings).toHaveBeenCalledWith(page, {
       exclude: [".skip"],
+      keyboardTrapIframeExclude: [],
       onWarning: expect.any(Function),
     });
     expect(mockAssertCheckFindings).toHaveBeenCalledWith(
@@ -566,6 +567,16 @@ describe("checkAccessibility additional checks", () => {
       undefined,
       expect.any(Set),
     );
+  });
+
+  it("passes keyboardTrapIframeExclude to the keyboard trap check", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
+
+    expect(mockCollectKeyboardTrapFindings.mock.calls[0][1]).toMatchObject({
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
   });
 
   it("adds keyboard trap check warnings as annotations", async () => {

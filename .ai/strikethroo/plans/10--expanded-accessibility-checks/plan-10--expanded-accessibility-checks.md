@@ -311,9 +311,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 12: Modal dialog containment and Escape check (depends on: 11)
 
-### Phase 12: Iframe Fallback (PR 4)
+### ✅ Phase 12: Iframe Fallback (PR 4)
 **Parallel Tasks:**
-- Task 13: Iframe fallback for the keyboard walk (depends on: 12)
+- ✔️ Task 13: Iframe fallback for the keyboard walk (depends on: 12)
 
 ### Phase 13: Deliver PR 4 and Hand Off
 **Parallel Tasks:**
