@@ -10,7 +10,7 @@ import {
 } from "./internal/a11y-check-findings.js";
 import {
   analyzeWalk,
-  dialogTrapDescription,
+  escapeWarning,
   loopDescription,
   trapDescription,
   type WalkVerdict,
@@ -70,7 +70,7 @@ const keyName = (direction: WalkDirection) =>
   direction === "forward" ? "Tab" : "Shift+Tab";
 
 /**
- * Collect keyboard trap, focus loop and modal Escape findings for the
+ * Collect keyboard trap and focus loop findings for the
  * current page without asserting.
  *
  * The page is walked with Tab from its start and with Shift+Tab from its
@@ -82,11 +82,12 @@ const keyName = (direction: WalkDirection) =>
  * - `keyboard-trap`: the budget ran out while focus only went over elements
  *   it had already visited in that walk: it stalled on one element or cycled
  *   among a few. Targets: those elements. A trap in both directions on the
- *   same elements is one finding. When those elements are all inside one
- *   dialog (`<dialog>`, `role="dialog"` or `role="alertdialog"`), keeping
- *   focus inside is deliberate (Drupal's off-canvas dialog does it, for
- *   example), so it is reported only if Escape does not release focus
- *   either (see below), with the dialog as the target.
+ *   same elements is one finding. Focus kept inside one dialog
+ *   (`<dialog>`, `role="dialog"` or `role="alertdialog"`) is never a
+ *   finding: keeping focus inside can be deliberate (Drupal's off-canvas
+ *   dialog does it, for example). Escape is pressed in the dialog, and if
+ *   it neither closes it nor moves focus out, a warning goes to
+ *   `onWarning` (see below).
  * - `keyboard-focus-loop`: a walk came back to its start, and some elements
  *   keyboard users should reach (`a[href]`, `button`, `input`, `select`,
  *   `textarea`, `summary`, `[tabindex]` and `[contenteditable]` with
@@ -96,8 +97,6 @@ const keyName = (direction: WalkDirection) =>
  *   were reached by neither walk. Reported only when neither walk ended
  *   normally. Targets: the unreached elements. A radio button counts as
  *   reached when any radio button of its group was.
- * - `keyboard-modal-escape`: a modal dialog is open (see below) and Escape
- *   neither closes it nor moves focus out of it. Target: the dialog.
  *
  * Open modal dialogs. A modal is a native `<dialog>` shown with
  * `showModal()`, a visible `aria-modal="true"` element with role `dialog`
@@ -109,6 +108,12 @@ const keyName = (direction: WalkDirection) =>
  * the walks, a control inside the modal is focused and Escape is pressed;
  * focus counts as released if, within half a second (for closing
  * animations), the dialog is closed or hidden or focus has left it.
+ *
+ * A dialog that Escape does not release is a warning to `onWarning`, never
+ * a finding: Escape is the expected way to close a dialog (WAI-ARIA dialog
+ * pattern), but WCAG 2.1.2 accepts any keyboard way out, such as a close
+ * button, and whether a dialog has one is for the site's own tests to
+ * check. Close buttons are not pressed.
  *
  * Side effect: **an open modal dialog that closes on Escape is closed
  * afterwards** (and so is a non-modal dialog that kept focus inside and
@@ -147,6 +152,11 @@ export async function collectKeyboardTrapFindings(
 ): Promise<KeyboardTrapFinding[]> {
   const exclude = options.exclude ?? [];
   const warn = (message: string) => options.onWarning?.(message);
+  const selectorOf = async (el: JSHandle<Element | null>) => {
+    const list = await el.evaluateHandle((e) => (e ? [e] : []));
+    handles.push(list);
+    return (await generateSelectors(page, list))[0] ?? "(unknown)";
+  };
   const scroll = await page.evaluate(() => ({
     x: window.scrollX,
     y: window.scrollY,
@@ -272,15 +282,7 @@ export async function collectKeyboardTrapFindings(
     if (hasModal && !(await matchesExclude(modal, exclude))) {
       const outcome = await pressEscapeIn(page, modal);
       if (outcome === "kept") {
-        const target = await modal.evaluateHandle((m) => [m!]);
-        handles.push(target);
-        findings.push({
-          rule: "keyboard-modal-escape",
-          targets: await generateSelectors(page, target),
-          description:
-            "Modal dialog: pressing Escape neither closes this dialog nor moves focus out of it, so keyboard users have no standard way to leave it (WCAG 2.1.2).",
-          impact: "serious",
-        });
+        warn(escapeWarning("open modal dialog", await selectorOf(modal)));
       } else if (outcome === "untestable") {
         warn(
           "nothing inside the open modal dialog can take focus, so Escape was not tested.",
@@ -288,56 +290,55 @@ export async function collectKeyboardTrapFindings(
       }
     }
 
-    // A trap inside a dialog is deliberate containment if Escape releases
-    // focus (Drupal's off-canvas dialog keeps Tab inside and closes on
-    // Escape, for example).
-    const reported: {
-      direction: WalkDirection;
-      targets: string[];
-      inDialog: boolean;
-    }[] = [];
-    const released: JSHandle<Element | null>[] = [];
+    // Focus kept inside a dialog is never a finding: keeping focus in can
+    // be deliberate (Drupal's off-canvas dialog does it and closes on
+    // Escape), and a dialog that ignores Escape may still have a close
+    // button, which this check cannot judge. One warning per dialog that
+    // ignores Escape.
+    const reported: { direction: WalkDirection; targets: string[] }[] = [];
+    const judged: JSHandle<Element | null>[] = [];
     for (const trap of traps) {
       if (await trap.dialog.evaluate((d) => d !== null)) {
-        let isReleased = false;
-        for (const dialog of released) {
+        let seen = false;
+        for (const dialog of judged) {
           if (await page.evaluate(([a, b]) => a === b, [dialog, trap.dialog])) {
-            isReleased = true;
+            seen = true;
           }
         }
-        if (!isReleased) {
-          isReleased = (await pressEscapeIn(page, trap.dialog)) === "released";
-          if (isReleased) released.push(trap.dialog);
+        if (!seen) {
+          judged.push(trap.dialog);
+          const excluded = await matchesExclude(trap.dialog, exclude);
+          if (
+            !excluded &&
+            (await pressEscapeIn(page, trap.dialog)) === "kept"
+          ) {
+            warn(
+              escapeWarning(
+                "dialog that keeps focus inside",
+                await selectorOf(trap.dialog),
+              ),
+            );
+          }
         }
-        if (isReleased) continue;
+        continue;
       }
-      // Focus held inside a dialog is reported on the dialog: which of its
-      // controls the walk saw can depend on the timing of the dialog's own
-      // refocusing, the dialog does not.
       const kept = await page.evaluateHandle(
-        ({ elements, dialog, exclude }) =>
-          (dialog ? [dialog] : elements).filter(
-            (el) => !exclude.some((s) => el.closest(s) !== null),
-          ),
-        { elements: trap.elements, dialog: trap.dialog, exclude },
+        ({ elements, exclude }) =>
+          elements.filter((el) => !exclude.some((s) => el.closest(s) !== null)),
+        { elements: trap.elements, exclude },
       );
       handles.push(kept);
       const targets = await generateSelectors(page, kept);
-      const inDialog = await trap.dialog.evaluate((d) => d !== null);
       if (targets.length > 0) {
-        reported.push({ direction: trap.direction, targets, inDialog });
+        reported.push({ direction: trap.direction, targets });
       }
     }
     const [one, two] = reported;
     if (one && two && sameTargets(one.targets, two.targets)) {
-      findings.unshift(
-        trapFinding(["forward", "backward"], one.targets, one.inDialog),
-      );
+      findings.unshift(trapFinding(["forward", "backward"], one.targets));
     } else {
       findings.unshift(
-        ...reported.map((r) =>
-          trapFinding([r.direction], r.targets, r.inDialog),
-        ),
+        ...reported.map((r) => trapFinding([r.direction], r.targets)),
       );
     }
     return findings;
@@ -365,14 +366,11 @@ interface Trap {
 function trapFinding(
   directions: WalkDirection[],
   targets: string[],
-  inDialog: boolean,
 ): KeyboardTrapFinding {
   return {
     rule: "keyboard-trap",
     targets,
-    description: inDialog
-      ? dialogTrapDescription(directions)
-      : trapDescription(directions, targets.length),
+    description: trapDescription(directions, targets.length),
     impact: "critical",
   };
 }

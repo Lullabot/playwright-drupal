@@ -237,8 +237,8 @@ export interface AccessibilityOptions {
   /**
    * Run the keyboard trap check (see `checkKeyboardTraps()`): a Tab and a
    * Shift+Tab walk through the page (only through the open modal dialog,
-   * if there is one), reporting keyboard traps, premature focus loops and
-   * open modal dialogs that Escape does not close. It runs after every
+   * if there is one), reporting keyboard traps and premature focus loops,
+   * and warning about dialogs that Escape does not close. It runs after every
    * other check because pressing Escape closes an open modal dialog, which
    * stays closed. Findings use the `keyboard` baseline kind and honour
    * `exclude`; walks that cannot be judged reliably add an

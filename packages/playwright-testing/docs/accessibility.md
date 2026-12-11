@@ -268,8 +268,6 @@ with Shift+Tab, recording each element that receives focus. It reports:
   every focusable element, and the missed elements cannot be reached in the
   other direction either. The targets are the elements that were never
   reached.
-- `keyboard-modal-escape`: a modal dialog is open, and pressing Escape neither
-  closes it nor moves focus out of it.
 
 Every trap and loop is confirmed by a second walk before it is reported. When
 the check cannot reach a verdict, for example because focus was still reaching
@@ -282,7 +280,8 @@ These patterns pass, because keyboard users can still leave them:
   radio groups, tab lists, menus, toolbars, and grids;
 - non-modal dialogs and popovers where Tab moves from the trigger into the
   dialog and then onwards; and
-- dialogs that keep Tab inside but close, or release focus, on Escape.
+- dialogs that keep Tab inside, such as modal dialogs. See
+  [Testing a dialog](#testing-a-dialog) for how Escape is checked.
 
 `checkAccessibility()` runs the check by default, after all the other checks.
 Set `keyboardTraps: false` to skip it, or call `checkKeyboardTraps()` to run
@@ -339,6 +338,23 @@ dialog. Focus counts as released if, within half a second, the dialog closes
 or hides or focus moves out of it. **A dialog that closes on Escape is left
 closed**, so open it again if the test goes on to use it.
 
+A dialog that Escape does not release gets an `Accessibility warning`
+annotation, never a failure. Escape is the expected way to close a dialog, but
+WCAG 2.1.2 accepts any keyboard way out, such as a close button, and whether a
+dialog has one depends on the site. The check does not press close buttons:
+which button closes a dialog, and what else it does, is for your own tests to
+cover. For example:
+
+```typescript
+await page.getByRole('button', { name: 'Subscribe' }).click();
+await page.getByRole('button', { name: 'Close' }).focus();
+await page.keyboard.press('Enter');
+await expect(page.getByRole('dialog')).toBeHidden();
+```
+
+The same applies to a non-modal dialog that keeps Tab inside it: Escape is
+pressed there too, and a warning is added if it does not release focus.
+
 A modal dialog is any of these:
 
 - a native `<dialog>` opened with `showModal()`;
@@ -380,8 +396,8 @@ recorded as a trace action.
 - Only Tab and Shift+Tab are pressed. Arrow-key behaviour inside composite
   widgets is not checked.
 - A script that cancels every Tab press on the page is not reported.
-- A dialog whose closing animation takes longer than half a second can be
-  reported as not releasing focus on Escape.
+- A dialog whose closing animation takes longer than half a second can get a
+  warning that Escape does not release focus.
 - Scroll positions of nested scrolling containers are not restored.
 - In WebKit on macOS, where Tab skips links by default, the check holds Option
   (Alt) while pressing Tab.

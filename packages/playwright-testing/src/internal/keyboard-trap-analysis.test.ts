@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeWalk,
-  dialogTrapDescription,
+  escapeWarning,
   loopDescription,
   trapDescription,
 } from "./keyboard-trap-analysis.js";
@@ -85,8 +85,8 @@ describe("descriptions", () => {
     expect(trapDescription(["forward", "backward"], 3)).toMatch(
       /^Keyboard trap: pressing Tab or Shift\+Tab, focus cycles among these 3 elements/,
     );
-    expect(dialogTrapDescription(["backward"])).toMatch(
-      /^Keyboard trap: pressing Shift\+Tab, focus stays inside this dialog, and Escape neither closes it nor moves focus out/,
+    expect(escapeWarning("open modal dialog", "#terms")).toMatch(
+      /^the open modal dialog #terms does not close on Escape, .* such as a close button\. No finding was reported\.$/,
     );
     expect(loopDescription(["backward"], 2)).toMatch(
       /^Focus loop: pressing Shift\+Tab, focus returns to where it started .* these 2 elements/,
