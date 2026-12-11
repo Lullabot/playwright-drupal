@@ -95,6 +95,13 @@ export interface WalkFocusOptions {
   batchSize?: number;
   /** Return the visited elements as `FocusWalk.elements`. */
   keepElements?: boolean;
+  /**
+   * Walk only inside this element (an open modal dialog): the sentinel goes
+   * at its start (end, going backward), only its candidates count towards
+   * the budget, and focus moving outside it ends the walk as
+   * `left-document`. A null handle walks the whole document.
+   */
+  container?: JSHandle<Element | null>;
 }
 
 /** Candidate elements for the tabbable count and `tabbableIndex`. */
@@ -294,7 +301,11 @@ export async function walkFocus(
     ...(direction === "backward" ? ["Shift"] : []),
   ];
 
-  const handle = await prepareWalk(page, direction === "backward");
+  const handle = await prepareWalk(
+    page,
+    direction === "backward",
+    options.container,
+  );
   try {
     const { tabbableCount, hasFrames } = await handle.evaluate((w) => ({
       tabbableCount: w.tabbableCount,
@@ -376,14 +387,15 @@ export async function walkFocus(
 async function prepareWalk(
   page: Page,
   backward: boolean,
+  container: JSHandle<Element | null> | undefined,
 ): Promise<JSHandle<InPageWalk>> {
   return page.evaluateHandle(
-    ({ backward, selector, LEFT, SENTINEL }): InPageWalk => {
+    ({ backward, container, selector, LEFT, SENTINEL }): InPageWalk => {
       const scroll = { x: window.scrollX, y: window.scrollY };
 
       // Document order, open shadow roots included after their host.
       const tabbableIndex = new Map<Element, number>();
-      const collect = (root: Document | ShadowRoot) => {
+      const collect = (root: Document | ShadowRoot | Element) => {
         for (const el of Array.from(root.querySelectorAll("*"))) {
           if (
             el.matches(selector) &&
@@ -396,13 +408,16 @@ async function prepareWalk(
           if (el.shadowRoot) collect(el.shadowRoot);
         }
       };
-      collect(document);
+      collect(container ?? document);
 
       const sentinel = document.createElement("span");
-      sentinel.tabIndex = backward ? 0 : 1;
+      // In a container (an open modal) the sentinel is its first (last)
+      // child with tabindex 0: outside the modal everything is inert or
+      // pulled back in by script, so the modal's own order is what counts.
+      sentinel.tabIndex = backward || container ? 0 : 1;
       sentinel.style.cssText =
         "position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none";
-      const parent = document.body ?? document.documentElement;
+      const parent = container ?? document.body ?? document.documentElement;
       if (backward) parent.append(sentinel);
       else parent.prepend(sentinel);
 
@@ -421,6 +436,7 @@ async function prepareWalk(
         if (active === sentinel) return SENTINEL;
         if (
           !active ||
+          (container && !container.contains(document.activeElement)) ||
           active === document.body ||
           active === document.documentElement ||
           !document.hasFocus()
@@ -456,7 +472,7 @@ async function prepareWalk(
       };
 
       // An element outside an open modal <dialog> is inert and cannot take
-      // focus; modal handling has to place the sentinel inside the dialog.
+      // focus: with a modal open, pass it as `container`.
       sentinel.focus({ preventScroll: true });
 
       return {
@@ -506,6 +522,12 @@ async function prepareWalk(
         },
       };
     },
-    { backward, selector: TABBABLE_SELECTOR, LEFT, SENTINEL },
+    {
+      backward,
+      container: container ?? null,
+      selector: TABBABLE_SELECTOR,
+      LEFT,
+      SENTINEL,
+    },
   );
 }
