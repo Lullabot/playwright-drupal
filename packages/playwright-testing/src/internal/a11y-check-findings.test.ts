@@ -88,12 +88,12 @@ describe("check findings", () => {
     const seeded = makeTestInfo(dir, "seeded");
     await assertCheckFindings(
       seeded,
-      "names",
-      "Accessible names check",
+      "focus-states",
+      "Focus states check",
       findings,
     );
 
-    const file = path.join(dir, "seeded-1.a11y-baseline-names.json");
+    const file = path.join(dir, "seeded-1.a11y-baseline-focus-states.json");
     const written = JSON.parse(await fs.readFile(file, "utf8"));
     expect(written.violations.map((v: any) => v.targets)).toEqual([
       ["#nav--UNIQUE-ID > a", "footer a"],

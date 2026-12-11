@@ -6,16 +6,14 @@ import type { AccessibilityBaselineEntry } from "./accessibility-baseline.js";
 
 /**
  * One kind per independently baselined check. `wcag` and `best-practice` are
- * the axe scans; `names`, `focus-states` and `keyboard` are the additional
- * checks, which only need a baseline file when they have findings.
+ * the axe scans; `focus-states` and `keyboard` are the additional checks,
+ * which only need a baseline file when they have findings.
  */
-export type ScanKind =
-  "wcag" | "best-practice" | "names" | "focus-states" | "keyboard";
+export type ScanKind = "wcag" | "best-practice" | "focus-states" | "keyboard";
 
 const BASELINE_FILE_SUFFIXES: Record<ScanKind, string> = {
   wcag: "a11y-baseline",
   "best-practice": "a11y-baseline-best-practice",
-  names: "a11y-baseline-names",
   "focus-states": "a11y-baseline-focus-states",
   keyboard: "a11y-baseline-keyboard",
 };

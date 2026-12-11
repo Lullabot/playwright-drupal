@@ -1,10 +1,15 @@
 /**
- * Grouping logic for the `duplicate-link-name` accessible-names finding:
+ * Grouping logic for the `duplicate-link-name` accessible-names warning:
  * links that announce the same name but go to different places.
  *
  * @internal Not re-exported from the package entry point.
  */
-import type { CheckFinding } from "./a11y-check-findings.js";
+import type { TestInfo } from "@playwright/test";
+import {
+  annotateCheckWarning,
+  CHECK_LABELS,
+  type CheckFinding,
+} from "./a11y-check-findings.js";
 
 /** A rendered link as collected in the browser. */
 export interface CollectedLink {
@@ -43,6 +48,11 @@ function comparableUrl(href: string, pageUrl: string): string {
  * normalized, non-empty name and resolving to two or more different URLs.
  * Targets list every link in the group, in document order.
  *
+ * The check reports these as warnings, not failures: identical names only
+ * fail WCAG 2.4.9 Link Purpose (Link Only), Level AAA. They fail 2.4.4 Link
+ * Purpose (In Context), Level A, only when the content around the links does
+ * not tell them apart, which needs human judgement.
+ *
  * @param links Links collected from the page.
  * @param pageUrl The current page's absolute URL (`document.URL`); any
  *   fragment is ignored.
@@ -69,8 +79,33 @@ export function findDuplicateLinkNames(
     findings.push({
       rule: "duplicate-link-name",
       targets: group.map((link) => link.selector),
-      description: `${group.length} links share the accessible name "${shownName}" but go to ${urls.size} different URLs; give each link a name that describes its destination.`,
+      description: `${group.length} links share the accessible name "${shownName}" but go to ${urls.size} different URLs. This fails WCAG 2.4.9 Link Purpose (Link Only, Level AAA). It fails 2.4.4 Link Purpose (In Context, Level A) only if the content around each link, such as its sentence, paragraph, list item, table cell or the heading before it, does not tell the links apart.`,
     });
   }
   return findings;
+}
+
+/**
+ * Record accessible-name findings as `Accessibility warning` annotations,
+ * one per finding, naming the links involved; or, when there are none, an
+ * `Accessibility` annotation saying so. Never fails the test.
+ */
+export function annotateAccessibleNameFindings(
+  testInfo: TestInfo,
+  findings: readonly CheckFinding[],
+): void {
+  if (findings.length === 0) {
+    testInfo.annotations.push({
+      type: "Accessibility",
+      description: `${CHECK_LABELS.names}: no warnings`,
+    });
+    return;
+  }
+  for (const finding of findings) {
+    annotateCheckWarning(
+      testInfo,
+      "names",
+      `${finding.description} Links: ${finding.targets.join(", ")}. No finding was reported.`,
+    );
+  }
 }

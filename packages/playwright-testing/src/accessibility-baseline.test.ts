@@ -371,11 +371,6 @@ describe("accessibility baseline", () => {
           },
           {
             type: "Accessibility",
-            description:
-              "Accessible names check: 0 new violations (0 baselined)",
-          },
-          {
-            type: "Accessibility",
             description: "Focus states check: 0 new violations (0 baselined)",
           },
           {
@@ -643,7 +638,6 @@ describe("accessibility baseline", () => {
           a.type === "Accessibility" && a.description?.includes("baselined"),
       );
       expect(summaryAnnotations.map((a) => a.description)).toEqual([
-        "Accessible names check: 0 new violations (0 baselined)",
         "Focus states check: 0 new violations (0 baselined)",
         "Keyboard trap check: 0 new violations (0 baselined)",
         "WCAG scan: 1 new violations (1 baselined)",
@@ -1100,13 +1094,13 @@ describe("accessibility baseline", () => {
       else process.env.CI = originalCI;
     });
 
-    function namesCtx(testInfo: ReturnType<typeof makeTestInfo>, results: any) {
+    function checkCtx(testInfo: ReturnType<typeof makeTestInfo>, results: any) {
       return {
         testInfo: testInfo as any,
         results: results as any,
-        scan: "names" as const,
+        scan: "focus-states" as const,
         expectFn: mockExpectHard as any,
-        scanLabel: "Accessible names check",
+        scanLabel: "Focus states check",
       };
     }
 
@@ -1124,11 +1118,11 @@ describe("accessibility baseline", () => {
           snapshotsDir: tmpDir,
           title: "clean",
         });
-        await dispatchAssertion(namesCtx(testInfo, makeAxeResults()));
+        await dispatchAssertion(checkCtx(testInfo, makeAxeResults()));
         expect(testInfo.annotations).toContainEqual({
           type: "Accessibility",
           description:
-            "Accessible names check: no findings; no baseline file required",
+            "Focus states check: no findings; no baseline file required",
         });
         expect(testInfo.attach).not.toHaveBeenCalled();
       }
@@ -1152,10 +1146,10 @@ describe("accessibility baseline", () => {
         snapshotsDir: tmpDir,
         title: "local findings",
       });
-      await dispatchAssertion(namesCtx(local, results));
+      await dispatchAssertion(checkCtx(local, results));
       const localFile = path.join(
         tmpDir,
-        "local-findings-1.a11y-baseline-names.json",
+        "local-findings-1.a11y-baseline-focus-states.json",
       );
       expect(
         JSON.parse(await fs.promises.readFile(localFile, "utf8")).violations,
@@ -1168,7 +1162,7 @@ describe("accessibility baseline", () => {
         },
       ]);
       expect(local.annotations.map((a) => a.description)).toContain(
-        `Accessible names check: a11y baseline seeded at ${localFile} with 1 entries — fill in reason/willBeFixedIn before committing.`,
+        `Focus states check: a11y baseline seeded at ${localFile} with 1 entries — fill in reason/willBeFixedIn before committing.`,
       );
       expect(mockToBe).not.toHaveBeenCalled();
 
@@ -1178,16 +1172,19 @@ describe("accessibility baseline", () => {
         snapshotsDir: tmpDir,
         title: "ci findings",
       });
-      await dispatchAssertion(namesCtx(ci, results));
+      await dispatchAssertion(checkCtx(ci, results));
       const ciFile = path.join(
         tmpDir,
-        "ci-findings-1.a11y-baseline-names.json",
+        "ci-findings-1.a11y-baseline-focus-states.json",
       );
       expect(fs.existsSync(ciFile)).toBe(true);
-      expect(ci.attach).toHaveBeenCalledWith("a11y-names-baseline-seed", {
-        path: ciFile,
-        contentType: "application/json",
-      });
+      expect(ci.attach).toHaveBeenCalledWith(
+        "a11y-focus-states-baseline-seed",
+        {
+          path: ciFile,
+          contentType: "application/json",
+        },
+      );
       expect(mockToBe).toHaveBeenCalledWith("a11y baseline file present");
     });
 
@@ -1195,7 +1192,7 @@ describe("accessibility baseline", () => {
       const fs = await import("fs");
       const path = await import("path");
       await fs.promises.writeFile(
-        path.join(tmpDir, "existing-1.a11y-baseline-names.json"),
+        path.join(tmpDir, "existing-1.a11y-baseline-focus-states.json"),
         JSON.stringify({
           note: "Known.",
           violations: [
@@ -1220,7 +1217,7 @@ describe("accessibility baseline", () => {
         title: "existing",
       });
       await dispatchAssertion(
-        namesCtx(
+        checkCtx(
           testInfo,
           makeAxeResults({
             violations: [makeViolation("link-name", [["a.icon"]])],

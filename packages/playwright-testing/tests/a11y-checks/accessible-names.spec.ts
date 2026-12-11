@@ -5,9 +5,7 @@ import {
 } from "@lullabot/playwright-testing";
 import { load } from "./fixtures";
 
-test("checkAccessibleNames passes a clean page without a baseline file", async ({
-  page,
-}, testInfo) => {
+test("checkAccessibleNames notes a clean page", async ({ page }, testInfo) => {
   await load(
     page,
     `<main><a href="/one">First article</a><a href="/two">Second article</a></main>`,
@@ -17,9 +15,35 @@ test("checkAccessibleNames passes a clean page without a baseline file", async (
 
   expect(testInfo.annotations).toContainEqual({
     type: "Accessibility",
-    description:
-      "Accessible names check: no findings; no baseline file required",
+    description: "Accessible names check: no warnings",
   });
+});
+
+test("checkAccessibleNames warns about duplicate link names without failing", async ({
+  page,
+}, testInfo) => {
+  await load(
+    page,
+    `<main>
+       <h2>State of Iowa</h2><a id="one" href="/iowa">Read case study</a>
+       <h2>GovHub</h2><a id="two" href="/govhub">Read case study</a>
+     </main>`,
+  );
+
+  await checkAccessibleNames(page, testInfo);
+
+  const warnings = testInfo.annotations.filter(
+    (a) => a.type === "Accessibility warning",
+  );
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0].description).toMatch(
+    /^Accessible names check: 2 links share the accessible name "Read case study" but go to 2 different URLs\. This fails WCAG 2\.4\.9 .* Links: #one, #two\. No finding was reported\.$/,
+  );
+  // A warning is not a failure, and no baseline file is written.
+  expect(testInfo.errors).toEqual([]);
+  expect(
+    testInfo.annotations.some((a) => a.description?.includes("baseline")),
+  ).toBe(false);
 });
 
 const visuallyHidden =
