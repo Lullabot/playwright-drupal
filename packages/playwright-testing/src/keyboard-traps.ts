@@ -16,6 +16,7 @@ import {
   type WalkVerdict,
 } from "./internal/keyboard-trap-analysis.js";
 import {
+  IFRAME_TAB_CAP,
   walkFocus,
   type FocusWalk,
   type WalkDirection,
@@ -37,7 +38,14 @@ export interface KeyboardTrapOptions {
   baseline?: AccessibilityBaseline;
 
   /**
-   * Called with a message when a walk cannot be judged reliably (for
+   * CSS selectors of iframes not to Tab into (for example third-party
+   * embeds that manage their own focus): when Tab reaches one, focus is
+   * moved straight past it. Iframes matching `exclude` are skipped too.
+   */
+  keyboardTrapIframeExclude?: string[];
+
+  /**
+   * Called with a message when something cannot be judged reliably (for
    * example focus stays inside an iframe). No finding is reported then.
    * `checkKeyboardTraps()` and `checkAccessibility()` add each message as
    * an `Accessibility warning` annotation.
@@ -115,6 +123,15 @@ const keyName = (direction: WalkDirection) =>
  * nothing inside of which can take focus, produces no finding and a
  * message to `onWarning`.
  *
+ * Iframes are opaque: the walk cannot see inside them (cross-origin ones
+ * least of all), so an iframe counts as one stop and is never a target.
+ * While focus stays inside an iframe, up to 50 more Tab presses are made
+ * (outside the press budget); if focus has not come back out by then, focus
+ * is moved to the next element after the iframe, the walk goes on, and a
+ * message naming the iframe (selector and `src`) goes to `onWarning`, once
+ * per iframe. Iframes matching `keyboardTrapIframeExclude` or `exclude`
+ * are not walked inside: focus is moved past them as soon as Tab enters.
+ *
  * Elements matching `exclude` are never targets, but focus still passes
  * through them, as it does for users. A modal matching `exclude` is still
  * walked as the modal, but its Escape behaviour is not checked.
@@ -137,14 +154,29 @@ export async function collectKeyboardTrapFindings(
   const modal = await page.evaluateHandle(findOpenModal);
   const handles: JSHandle<unknown>[] = [modal];
   const walked: JSHandle<Element[]>[] = [];
+  const skipIframes = [
+    ...(options.keyboardTrapIframeExclude ?? []),
+    ...exclude,
+  ];
+  // Iframes focus stayed inside, by selector: one warning each per call.
+  const stuckIframes = new Map<string, string>();
   const walk = async (direction: WalkDirection, batchSize?: number) => {
     const result = await walkFocus(page, direction, {
       batchSize,
       keepElements: true,
       container: modal,
+      skipIframes,
     });
     handles.push(result.elements!);
     walked.push(result.elements!);
+    for (const { selector, src } of result.stuckIframes) {
+      if (!stuckIframes.has(selector)) {
+        stuckIframes.set(selector, src);
+        warn(
+          `focus stayed inside the iframe ${selector} (src: ${src}) for ${IFRAME_TAB_CAP} Tab presses, so the walk moved past it. Keyboard traps inside iframes are not checked; exclude it with keyboardTrapIframeExclude if it manages its own focus.`,
+        );
+      }
+    }
     return result;
   };
 

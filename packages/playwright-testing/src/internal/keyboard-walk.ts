@@ -76,6 +76,12 @@ export interface FocusWalk {
    * dispose it.
    */
   elements?: JSHandle<Element[]>;
+  /**
+   * Iframes focus stayed inside for `IFRAME_TAB_CAP` presses, which the walk
+   * then moved past (see `walkFocus()`). `src` is the `src` attribute,
+   * `srcdoc`, or `about:blank`.
+   */
+  stuckIframes: { selector: string; src: string }[];
   /** Number of key presses made (can exceed the stops; see batching). */
   presses: number;
   /** Press budget the walk ran with. */
@@ -102,7 +108,19 @@ export interface WalkFocusOptions {
    * `left-document`. A null handle walks the whole document.
    */
   container?: JSHandle<Element | null>;
+  /**
+   * CSS selectors of iframes not to walk inside: when Tab enters one, focus
+   * is moved straight past it.
+   */
+  skipIframes?: string[];
 }
+
+/**
+ * Extra Tab presses allowed while focus stays inside one iframe before the
+ * walk gives up on it and moves focus past it. They do not count towards
+ * the press budget.
+ */
+export const IFRAME_TAB_CAP = 50;
 
 /** Candidate elements for the tabbable count and `tabbableIndex`. */
 export const TABBABLE_SELECTOR =
@@ -166,6 +184,16 @@ interface InPageWalk {
   hasFrames: boolean;
   /** Elements seen focused, indexed by id. */
   elements: Element[];
+  /** `sample()`, plus whether that is an iframe and one to skip. */
+  frameSample(skip: string[]): FrameSample;
+  /**
+   * Focus the next (previous, going backward) tabbable element after the
+   * iframe with stop id `id` in document order, and sample it; `LEFT` when
+   * there is none.
+   */
+  skipPast(id: number, skip: string[]): FrameSample;
+  /** The iframe's `src`, `srcdoc` or `about:blank`. */
+  frameSrc(id: number): string;
   /** Current focus as a log value. */
   sample(): number;
   /** Record a log value after every Tab press (on its keyup). */
@@ -176,6 +204,15 @@ interface InPageWalk {
   describe(ids: number[]): Omit<FocusStop, "id">[];
   /** Remove everything added, blur, restore scroll. Safe to call twice. */
   cleanup(): void;
+}
+
+/** A focus sample with what the walk needs to handle iframes. */
+interface FrameSample {
+  id: number;
+  /** The focused element is an iframe (focus is inside it). */
+  frame: boolean;
+  /** ...and it matches `skipIframes`. */
+  skip: boolean;
 }
 
 const tabKeys = new WeakMap<BrowserContext, "Tab" | "Alt+Tab">();
@@ -281,6 +318,17 @@ async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
  * frame's document, and the page's focused element is the frame element,
  * which then counts as one stop.
  *
+ * Iframes. The page cannot see inside an iframe (cross-origin ones not at
+ * all), only that its focused element is the iframe element, which is
+ * therefore one opaque stop. While focus stays in the same iframe, presses
+ * do not count towards the budget (a large embed must not use it up) and
+ * are not recorded; after `IFRAME_TAB_CAP` of them, the iframe is listed
+ * in `stuckIframes` and focus is moved by script to the next tabbable
+ * element after it in document order (before it, going backward), and the
+ * walk goes on. Iframes matching `skipIframes` are moved past as soon as
+ * Tab enters them. Measured the same way in Chromium, Firefox and WebKit,
+ * same-origin and cross-origin.
+ *
  * Afterwards the sentinel and listeners are removed, nothing is focused,
  * and the window scroll position is restored, even if the walk fails.
  *
@@ -315,17 +363,42 @@ export async function walkFocus(
     let batchSize = hasFrames ? 1 : (options.batchSize ?? DEFAULT_BATCH_SIZE);
 
     const samples: number[] = [];
+    const skip = options.skipIframes ?? [];
     let presses = 0;
+    // Presses that count towards the budget (not those inside an iframe).
+    let counted = 0;
     let walk = classifyWalk(samples);
+
+    // Iframes (press-by-press mode only, which pages with frames use): the
+    // iframe the focus is in, and the presses made inside it so far.
+    let frameId: number | null = null;
+    let framePresses = 0;
+    const stuck = new Set<number>();
+    const record = async (sample: FrameSample): Promise<void> => {
+      if (sample.frame && sample.id === frameId) return;
+      samples.push(sample.id);
+      frameId = sample.frame ? sample.id : null;
+      framePresses = 0;
+      if (sample.frame && sample.skip) {
+        frameId = null;
+        await record(
+          await handle.evaluate((w, [id, skip]) => w.skipPast(id, skip), [
+            sample.id,
+            skip,
+          ] as const),
+        );
+      }
+    };
     if (batchSize > 1) await handle.evaluate((w) => w.listen());
 
     try {
       for (const modifier of modifiers) await page.keyboard.down(modifier);
-      while (presses < budget && !walk.endReason) {
+      while (counted < budget && !walk.endReason) {
         if (batchSize > 1) {
-          const count = Math.min(batchSize, budget - presses);
+          const count = Math.min(batchSize, budget - counted);
           for (let i = 0; i < count; i++) await page.keyboard.press("Tab");
           presses += count;
+          counted += count;
           const drained = await handle.evaluate((w) => w.drain());
           samples.push(...drained);
           if (drained.length !== count) {
@@ -342,7 +415,28 @@ export async function walkFocus(
         } else {
           await page.keyboard.press("Tab");
           presses++;
-          samples.push(await handle.evaluate((w) => w.sample()));
+          const sample = await handle.evaluate(
+            (w, skip) => w.frameSample(skip),
+            skip,
+          );
+          if (sample.frame && sample.id === frameId) {
+            // Still inside the same iframe: Tab moves focus within it,
+            // which the page cannot see. Allow IFRAME_TAB_CAP presses
+            // outside the budget, then move focus past the iframe.
+            if (++framePresses >= IFRAME_TAB_CAP) {
+              stuck.add(sample.id);
+              frameId = null;
+              await record(
+                await handle.evaluate((w, [id, skip]) => w.skipPast(id, skip), [
+                  sample.id,
+                  skip,
+                ] as const),
+              );
+            }
+          } else {
+            counted++;
+            await record(sample);
+          }
         }
         walk = classifyWalk(samples);
       }
@@ -357,9 +451,19 @@ export async function walkFocus(
       (w, ids) => w.describe(ids),
       walk.stops,
     );
+    const stuckIds = Array.from(stuck);
+    const stuckDescribed = await handle.evaluate(
+      (w, ids) =>
+        w.describe(ids).map((d, i) => ({
+          selector: d.selector,
+          src: w.frameSrc(ids[i]),
+        })),
+      stuckIds,
+    );
     return {
       direction,
       stops: walk.stops.map((id, i) => ({ id, ...described[i] })),
+      stuckIframes: stuckDescribed,
       endReason: walk.endReason ?? "budget-exhausted",
       trail: walk.trail,
       elements: options.keepElements
@@ -452,6 +556,18 @@ async function prepareWalk(
         return id;
       };
 
+      const frameSample = (skip: string[]) => {
+        const id = sample();
+        const el = id >= 0 ? elements[id] : null;
+        const frame =
+          !!el && (el.tagName === "IFRAME" || el.tagName === "FRAME");
+        return {
+          id,
+          frame,
+          skip: frame && skip.some((s) => el!.closest(s) !== null),
+        };
+      };
+
       let log: number[] = [];
       const onKeyUp = (event: KeyboardEvent) => {
         // Capture on window: runs before any handler on the page's elements.
@@ -479,6 +595,46 @@ async function prepareWalk(
         tabbableCount: tabbableIndex.size,
         hasFrames: window.frames.length > 0,
         elements,
+        frameSample,
+        skipPast(id, skip) {
+          const frame = elements[id];
+          const isRendered = (el: Element) =>
+            Array.from(el.getClientRects()).some(
+              (r) => r.width > 0 && r.height > 0,
+            ) && getComputedStyle(el).visibility === "visible";
+          const after = (el: Element) =>
+            (frame.compareDocumentPosition(el) &
+              Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0;
+          const candidates = Array.from(
+            (container ?? document).querySelectorAll<HTMLElement>(selector),
+          ).filter(
+            (el) =>
+              el !== frame &&
+              el !== sentinel &&
+              el.tabIndex >= 0 &&
+              !el.matches(":disabled") &&
+              !(el instanceof HTMLInputElement && el.type === "hidden") &&
+              el.closest("[inert]") === null &&
+              isRendered(el),
+          );
+          // Document order approximates the focus order here (positive
+          // tabindex is not taken into account).
+          const target = backward
+            ? candidates.filter((el) => !after(el)).pop()
+            : candidates.find(after);
+          if (!target) {
+            (frame as HTMLElement).blur();
+            return { id: LEFT, frame: false, skip: false };
+          }
+          target.focus();
+          return frameSample(skip);
+        },
+        frameSrc(id) {
+          const frame = elements[id];
+          if (frame.hasAttribute("srcdoc")) return "srcdoc";
+          return frame.getAttribute("src") || "about:blank";
+        },
         sample,
         listen: () => window.addEventListener("keyup", onKeyUp, true),
         unlisten: () => window.removeEventListener("keyup", onKeyUp, true),

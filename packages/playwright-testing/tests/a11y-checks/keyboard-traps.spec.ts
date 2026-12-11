@@ -253,9 +253,11 @@ test("does not report a loop when the other direction reaches everything", async
   expect(await inspect(page)).toEqual({ findings: [], warnings: [] });
 });
 
-test("warns instead of failing when focus stays in an iframe", async ({
+test("presses inside an iframe do not use up the page's budget", async ({
   page,
 }, testInfo) => {
+  // Three tabbable elements give a budget of 16 presses; walking the 40
+  // links inside the iframe must not exhaust it.
   const links = Array.from(
     { length: 40 },
     (_, i) => `<a href='/${i}'>Link ${i}</a>`,
@@ -268,13 +270,9 @@ test("warns instead of failing when focus stays in an iframe", async ({
 
   await checkKeyboardTraps(page, testInfo);
 
-  const warnings = testInfo.annotations.filter(
-    (a) => a.type === "Accessibility warning",
-  );
-  expect(warnings.length).toBeGreaterThan(0);
-  expect(warnings[0].description).toMatch(
-    /^Keyboard trap check: the (Shift\+)?Tab walk could not be judged \(focus stayed inside an iframe/,
-  );
+  expect(
+    testInfo.annotations.filter((a) => a.type === "Accessibility warning"),
+  ).toEqual([]);
   expect(testInfo.annotations).toContainEqual({
     type: "Accessibility",
     description: "Keyboard trap check: no findings; no baseline file required",

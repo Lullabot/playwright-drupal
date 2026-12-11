@@ -249,9 +249,12 @@ export interface AccessibilityOptions {
   keyboardTraps?: boolean;
 
   /**
-   * CSS selectors of iframes the keyboard trap check should skip rather than
-   * Tab into (for example third-party embeds that manage their own focus).
-   * Default: `[]`.
+   * CSS selectors of iframes the keyboard trap check should not Tab into
+   * (for example third-party embeds that manage their own focus): focus is
+   * moved straight past them. Iframes matching `exclude` are skipped too.
+   * Other iframes are walked as one opaque stop; one whose content keeps
+   * focus for 50 Tab presses is moved past with an `Accessibility warning`
+   * annotation, never a failure. Default: `[]`.
    */
   keyboardTrapIframeExclude?: string[];
 }
@@ -288,6 +291,7 @@ export async function checkAccessibility(
     accessibleNames = true,
     focusStates = true,
     keyboardTraps = true,
+    keyboardTrapIframeExclude = [],
   } = options ?? {};
 
   if (process.env.CI && !a11yActionHintShown) {
@@ -381,6 +385,7 @@ export async function checkAccessibility(
   if (keyboardTraps) {
     const findings = await collectKeyboardTrapFindings(page, {
       exclude,
+      keyboardTrapIframeExclude,
       onWarning: (message) =>
         annotateCheckWarning(testInfo, "keyboard", message),
     });

@@ -95,7 +95,10 @@ describe("Drupal checkKeyboardTraps wrapper", () => {
   it("delegates to the generic check with the caller's options", async () => {
     const page = {} as any;
     const testInfo = { project: { name: "desktop chrome" } } as any;
-    const options = { exclude: [".consumer"] };
+    const options = {
+      exclude: [".consumer"],
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    };
 
     await checkKeyboardTraps(page, testInfo, options);
 
