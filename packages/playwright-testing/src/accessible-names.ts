@@ -1,12 +1,10 @@
 import type { Page, TestInfo } from "@playwright/test";
-import type { AccessibilityBaseline } from "./accessibility-baseline.js";
 import {
-  assertCheckFindings,
-  CHECK_LABELS,
   ensureAxe,
   type CheckFinding,
 } from "./internal/a11y-check-findings.js";
 import {
+  annotateAccessibleNameFindings,
   findDuplicateLinkNames,
   type CollectedLink,
 } from "./internal/duplicate-link-names.js";
@@ -15,15 +13,9 @@ import {
 export interface AccessibleNamesOptions {
   /** CSS selectors of elements (and their descendants) to skip. */
   exclude?: string[];
-
-  /**
-   * Known findings to accept. When given, findings are matched against it
-   * instead of the on-disk `names` baseline file.
-   */
-  baseline?: AccessibilityBaseline;
 }
 
-/** One accessible-name problem, in the shape baselines match on. */
+/** One accessible-name problem: the links involved and an explanation. */
 export type AccessibleNameFinding = CheckFinding;
 
 /**
@@ -105,17 +97,19 @@ async function collectLinks(
 }
 
 /**
- * Check the current page for accessible-name problems and assert the
- * findings (softly) against the `names` baseline: the in-code `baseline`
- * option when given, otherwise the on-disk baseline file. A clean page with
- * no baseline file passes without writing one.
+ * Check the current page for accessible-name problems and report each one
+ * as an `Accessibility warning` annotation. The check never fails a test:
+ * links with the same name only fail WCAG 2.4.4 (Level A) when the content
+ * around them does not tell them apart, which needs human judgement. To
+ * enforce distinct link names, assert that
+ * `collectAccessibleNameFindings()` returns an empty array instead.
  *
  * `checkAccessibility()` runs this check automatically unless
  * `accessibleNames: false`; call it directly to run it on its own.
  *
  * @param page The Page fixture from the test.
  * @param testInfo The testInfo object from the test.
- * @param options Exclusions and an optional in-code baseline.
+ * @param options Elements to exclude.
  */
 export async function checkAccessibleNames(
   page: Page,
@@ -123,11 +117,5 @@ export async function checkAccessibleNames(
   options: AccessibleNamesOptions = {},
 ): Promise<void> {
   const findings = await collectAccessibleNameFindings(page, options);
-  await assertCheckFindings(
-    testInfo,
-    "names",
-    CHECK_LABELS.names,
-    findings,
-    options.baseline,
-  );
+  annotateAccessibleNameFindings(testInfo, findings);
 }

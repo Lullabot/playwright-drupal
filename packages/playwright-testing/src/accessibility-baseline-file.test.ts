@@ -80,7 +80,6 @@ describe("accessibility-baseline-file", () => {
       const ti = makeTestInfo({ dir: tmpDir });
       try {
         const kinds = [
-          ["names", "a11y-baseline-names"],
           ["focus-states", "a11y-baseline-focus-states"],
           ["keyboard", "a11y-baseline-keyboard"],
         ] as const;
@@ -107,7 +106,6 @@ describe("accessibility-baseline-file", () => {
     it("applies findings-only seeding to the new check kinds only", () => {
       expect(isFindingsOnlyScanKind("wcag")).toBe(false);
       expect(isFindingsOnlyScanKind("best-practice")).toBe(false);
-      expect(isFindingsOnlyScanKind("names")).toBe(true);
       expect(isFindingsOnlyScanKind("focus-states")).toBe(true);
       expect(isFindingsOnlyScanKind("keyboard")).toBe(true);
     });

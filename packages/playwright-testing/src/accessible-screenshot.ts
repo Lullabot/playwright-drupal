@@ -32,6 +32,7 @@ import {
   CHECK_LABELS,
 } from "./internal/a11y-check-findings.js";
 import { collectAccessibleNameFindings } from "./accessible-names.js";
+import { annotateAccessibleNameFindings } from "./internal/duplicate-link-names.js";
 import { collectFocusStateContrastFindings } from "./focus-state-contrast.js";
 import { collectKeyboardTrapFindings } from "./keyboard-traps.js";
 
@@ -219,8 +220,9 @@ export interface AccessibilityOptions {
 
   /**
    * Run the accessible-name check (see `checkAccessibleNames()`) after the
-   * axe scans. Findings use the `names` baseline kind and honour `exclude`.
-   * Default: `true`. Set to `false` to skip it.
+   * axe scans. It honours `exclude` and reports links that share a name but
+   * go to different URLs as `Accessibility warning` annotations, never as
+   * failures. Default: `true`. Set to `false` to skip it.
    */
   accessibleNames?: boolean;
 
@@ -349,23 +351,17 @@ export async function checkAccessibility(
 
   // ---------------------------------------------------------------------
   // Additional checks (plan 10, epic #463), in this order, each honouring
-  // its opt-out option and `exclude`, each soft-asserted through
+  // its opt-out option and `exclude`. The accessible names check only
+  // annotates warnings; the others are soft-asserted through
   // `assertCheckFindings()` with the shared baseline matches:
-  //   1. accessible names  (`accessibleNames`, scan kind "names")
+  //   1. accessible names  (`accessibleNames`, warnings only)
   //   2. focus states      (`focusStates`,     scan kind "focus-states")
   //   3. keyboard traps    (`keyboardTraps`,   scan kind "keyboard") — LAST,
   //      because the modal Escape test can close an open dialog.
   // ---------------------------------------------------------------------
   if (accessibleNames) {
     const findings = await collectAccessibleNameFindings(page, { exclude });
-    await assertCheckFindings(
-      testInfo,
-      "names",
-      CHECK_LABELS.names,
-      findings,
-      baseline,
-      sharedBaselineMatches,
-    );
+    annotateAccessibleNameFindings(testInfo, findings);
   }
 
   if (focusStates) {

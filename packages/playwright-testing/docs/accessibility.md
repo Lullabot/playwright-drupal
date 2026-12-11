@@ -52,7 +52,7 @@ The most useful `AccessibilityOptions` are:
 | `rules` | none | Enable or disable individual axe rules. |
 | `baseline` | none | Supply an in-code allowlist instead of an on-disk baseline. |
 | `screenshotViolations` | `true` | Attach a highlighted screenshot when WCAG violations exist. |
-| `accessibleNames` | `true` | Set to `false` to skip the accessible names check. |
+| `accessibleNames` | `true` | Set to `false` to skip the accessible names check (warnings only). |
 | `focusStates` | `true` | Set to `false` to skip the focus and hover state contrast check. |
 | `keyboardTraps` | `true` | Set to `false` to skip the keyboard trap check. |
 | `keyboardTrapIframeExclude` | `[]` | Iframes the keyboard trap check moves focus past instead of walking. |
@@ -142,10 +142,11 @@ visual-diff configuration.
 
 ## Accessible names
 
-The accessible names check reports `duplicate-link-name` when two or more links
-announce the same name but go to different URLs, so a screen reader user
-cannot tell them apart. It compares each link's computed accessible name,
-which includes visually hidden text, `aria-label`, and `aria-labelledby`.
+The accessible names check warns when two or more links announce the same
+name but go to different URLs (`duplicate-link-name`), so a screen reader user
+listing the page's links cannot tell them apart. It compares each link's
+computed accessible name, which includes visually hidden text, `aria-label`,
+and `aria-labelledby`.
 Names are compared after trimming, collapsing whitespace, and lower-casing.
 Links to anchors on the current page all count as one destination, so several
 "Back to top" links pointing at `#top` and `#main` pass. Only `<a href>` links
@@ -169,23 +170,31 @@ test('teaser links are distinguishable', async ({ page }, testInfo) => {
 });
 ```
 
-Findings fail the test softly and use their own baseline file beside the axe
-baselines, such as `home-page-1.a11y-baseline-names.json`. Unlike the WCAG and
-best-practice baselines, this file is only written when the check has
-findings. An in-code `baseline` option is matched by this check too.
+Each group of links is reported as an `Accessibility warning` annotation that
+names the links. Warnings never fail the test and need no baseline file.
+Identical link names always fail WCAG 2.4.9 Link Purpose (Link Only), which is
+Level AAA. They fail 2.4.4 Link Purpose (In Context), Level A, only when the
+content around each link does not tell them apart: its sentence, paragraph,
+list item, or table cell, or the heading before it. Several "Read case study"
+links that each follow a heading naming the project pass Level A. Deciding
+whether the context is enough needs a person, so review each warning.
 
-```json
-{
-  "note": "Known accessibility violations accepted by this test.",
-  "violations": [
-    {
-      "rule": "duplicate-link-name",
-      "targets": [".teaser:nth-child(1) > a", ".teaser:nth-child(2) > a"],
-      "reason": "Teaser template is being rewritten to include the title.",
-      "willBeFixedIn": "https://example.com/issues/456"
-    }
-  ]
-}
+Links are compared by the full URL they resolve to. A relative link and an
+absolute link to the same page on the same host match, but a link hard-coded
+to the production domain does not match a relative link when the tests run
+against another host, such as a local site. Expect a warning for those links,
+and consider making the hard-coded link relative.
+
+To make duplicate link names fail a test, assert on the findings yourself:
+
+```typescript
+import { test, expect } from '@playwright/test';
+import { collectAccessibleNameFindings } from '@lullabot/playwright-testing';
+
+test('teaser links have distinct names', async ({ page }) => {
+  await page.goto('/articles');
+  expect(await collectAccessibleNameFindings(page)).toEqual([]);
+});
 ```
 
 ## Focus and hover state contrast
@@ -220,9 +229,9 @@ test('menu states keep their contrast', async ({ page }, testInfo) => {
 ```
 
 Findings fail the test softly and use their own baseline file, such as
-`home-page-1.a11y-baseline-focus-states.json`. As with the accessible names
-check, the file is only written when there are findings, and an in-code
-`baseline` option is matched too.
+`home-page-1.a11y-baseline-focus-states.json`. Unlike the WCAG and
+best-practice baselines, this file is only written when the check has
+findings. An in-code `baseline` option is matched by this check too.
 
 ### Runtime
 
@@ -441,11 +450,12 @@ The next major version adds checks that run by default inside
 - the [focus and hover state contrast check](#focus-and-hover-state-contrast);
 - the [keyboard trap check](#keyboard-traps).
 
-Tests on pages where a new check has findings fail until the issue is fixed or
-baselined. Tests on clean pages need no changes and no new files. To upgrade,
+Tests on pages where the focus state or keyboard trap check has findings fail
+until the issue is fixed or baselined. The accessible names check only adds
+warnings. Tests on clean pages need no changes and no new files. To upgrade,
 run the suite locally once, then review and commit the seeded
-`*.a11y-baseline-names.json`, `*.a11y-baseline-focus-states.json`, and
-`*.a11y-baseline-keyboard.json` files, the same process as for a new test.
+`*.a11y-baseline-focus-states.json` and `*.a11y-baseline-keyboard.json`
+files, the same process as for a new test.
 
 To defer a check, opt out of it per call:
 

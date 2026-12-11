@@ -26,10 +26,16 @@ import { dispatchAssertion } from "./a11y-dispatch.js";
 export type CheckScanKind = Exclude<ScanKind, "wcag" | "best-practice">;
 
 /**
+ * Every non-axe check. The accessible names check only reports warnings, so
+ * it has a label but no scan kind or baseline file.
+ */
+export type CheckKind = CheckScanKind | "names";
+
+/**
  * Label used in annotations and failure messages for each check, shared by
  * the standalone `check*()` functions and `checkAccessibility()`.
  */
-export const CHECK_LABELS: Record<CheckScanKind, string> = {
+export const CHECK_LABELS: Record<CheckKind, string> = {
   names: "Accessible names check",
   "focus-states": "Focus states check",
   keyboard: "Keyboard trap check",
@@ -120,7 +126,7 @@ export async function assertCheckFindings(
  */
 export function annotateCheckWarning(
   testInfo: TestInfo,
-  kind: CheckScanKind,
+  kind: CheckKind,
   message: string,
 ): void {
   testInfo.annotations.push({
