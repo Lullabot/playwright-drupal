@@ -38,6 +38,10 @@ The generic package has canonical guides for
 [screenshots and visual comparisons](https://github.com/Lullabot/playwright-drupal/blob/main/packages/playwright-testing/docs/screenshots-and-visual-comparisons.md),
 and [GitHub reporting](https://github.com/Lullabot/playwright-drupal/blob/main/packages/playwright-testing/docs/github-reporting.md).
 
+The next major version adds accessible name, focus and hover state contrast,
+and keyboard trap checks that run by default. Before upgrading, read
+[Upgrading to the next major version](https://github.com/Lullabot/playwright-drupal/blob/main/packages/playwright-testing/docs/accessibility.md#upgrading-to-the-next-major-version).
+
 ## Development
 
 Run these commands from the repository root for both packages:
