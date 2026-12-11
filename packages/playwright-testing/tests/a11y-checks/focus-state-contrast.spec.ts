@@ -158,6 +158,25 @@ test("leaves the page neutral afterwards", async ({ page }) => {
   ).toEqual({ hovered: 0, active: true, scrollY: 0, shield: null });
 });
 
+test("hovers below-the-fold elements on pages with smooth scrolling", async ({
+  page,
+}) => {
+  // Smooth scrolling animates scrollIntoView() and scrollTo(), so the check
+  // must scroll instantly to hover the link and to restore the position.
+  await load(
+    page,
+    `${styles}<style>html { scroll-behavior: smooth; }</style>
+     <div style="height:3000px"></div><a id="hover-link" href="/a">Bottom</a>`,
+  );
+
+  const findings = await collectFocusStateContrastFindings(page);
+
+  expect(rulesAndTargets(findings)).toEqual([
+    ["hover-state-color-contrast", "#hover-link"],
+  ]);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test.describe("grouping identical elements", () => {
   // Counts axe runs made by the check (axe is injected first so the check
   // reuses this instance).
