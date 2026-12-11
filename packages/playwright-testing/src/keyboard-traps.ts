@@ -346,7 +346,10 @@ export async function collectKeyboardTrapFindings(
     // Nested so one failed step cannot skip the rest of the clean-up.
     try {
       await blurActiveElement(page);
-      await page.evaluate(({ x, y }) => window.scrollTo(x, y), scroll);
+      await page.evaluate(
+        ({ x, y }) => window.scrollTo({ left: x, top: y, behavior: "instant" }),
+        scroll,
+      );
     } finally {
       for (const handle of handles) await handle.dispose();
     }
