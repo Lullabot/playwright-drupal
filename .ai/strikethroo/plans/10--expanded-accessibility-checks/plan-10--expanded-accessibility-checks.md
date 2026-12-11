@@ -307,9 +307,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 11: Trap and premature-loop detection, default-on wiring (depends on: 10)
 
-### Phase 11: Modal Dialogs (PR 4)
+### ✅ Phase 11: Modal Dialogs (PR 4)
 **Parallel Tasks:**
-- Task 12: Modal dialog containment and Escape check (depends on: 11)
+- ✔️ Task 12: Modal dialog containment and Escape check (depends on: 11)
 
 ### Phase 12: Iframe Fallback (PR 4)
 **Parallel Tasks:**

@@ -97,3 +97,13 @@ export function loopDescription(
   const these = count === 1 ? "this element" : `these ${count} elements`;
   return `Focus loop: pressing ${keys(directions)}, focus returns to where it started before reaching ${these}, so keyboard users cannot reach ${count === 1 ? "it" : "them"} in either direction.`;
 }
+
+/**
+ * Description of a `keyboard-trap` finding whose elements are all inside a
+ * dialog that Escape does not release.
+ */
+export function dialogTrapDescription(
+  directions: readonly WalkDirection[],
+): string {
+  return `Keyboard trap: pressing ${keys(directions)}, focus stays inside this dialog, and Escape neither closes it nor moves focus out (WCAG 2.1.2).`;
+}

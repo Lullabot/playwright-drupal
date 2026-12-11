@@ -10,6 +10,7 @@ import {
 } from "./internal/a11y-check-findings.js";
 import {
   analyzeWalk,
+  dialogTrapDescription,
   loopDescription,
   trapDescription,
   type WalkVerdict,
@@ -19,6 +20,8 @@ import {
   type FocusWalk,
   type WalkDirection,
 } from "./internal/keyboard-walk.js";
+import { findOpenModal, pressEscapeIn } from "./internal/keyboard-modal.js";
+import { blurActiveElement } from "./focus.js";
 
 /**
  * Options for `checkKeyboardTraps()` and `collectKeyboardTrapFindings()`.
@@ -59,8 +62,8 @@ const keyName = (direction: WalkDirection) =>
   direction === "forward" ? "Tab" : "Shift+Tab";
 
 /**
- * Collect keyboard trap and focus loop findings for the current page
- * without asserting.
+ * Collect keyboard trap, focus loop and modal Escape findings for the
+ * current page without asserting.
  *
  * The page is walked with Tab from its start and with Shift+Tab from its
  * end (Tab and Shift+Tab only, never arrow keys, so a composite widget with
@@ -71,30 +74,52 @@ const keyName = (direction: WalkDirection) =>
  * - `keyboard-trap`: the budget ran out while focus only went over elements
  *   it had already visited in that walk: it stalled on one element or cycled
  *   among a few. Targets: those elements. A trap in both directions on the
- *   same elements is one finding.
+ *   same elements is one finding. When those elements are all inside one
+ *   dialog (`<dialog>`, `role="dialog"` or `role="alertdialog"`), keeping
+ *   focus inside is deliberate (Drupal's off-canvas dialog does it, for
+ *   example), so it is reported only if Escape does not release focus
+ *   either (see below), with the dialog as the target.
  * - `keyboard-focus-loop`: a walk came back to its start, and some elements
  *   keyboard users should reach (`a[href]`, `button`, `input`, `select`,
  *   `textarea`, `summary`, `[tabindex]` and `[contenteditable]` with
  *   `tabIndex >= 0`, visible, not disabled, inert, hidden from screen
  *   readers, inside a closed `<details>` other than its summary, inside an
- *   editable region, outside an open modal dialog (native `<dialog>` shown
- *   modally, or a visible `[aria-modal="true"]`), or matching
- *   `exclude`) were reached by neither walk. Reported only when neither
- *   walk ended normally. Targets: the unreached elements. A radio button
- *   counts as reached when any radio button of its group was.
+ *   editable region, outside an open modal dialog, or matching `exclude`)
+ *   were reached by neither walk. Reported only when neither walk ended
+ *   normally. Targets: the unreached elements. A radio button counts as
+ *   reached when any radio button of its group was.
+ * - `keyboard-modal-escape`: a modal dialog is open (see below) and Escape
+ *   neither closes it nor moves focus out of it. Target: the dialog.
+ *
+ * Open modal dialogs. A modal is a native `<dialog>` shown with
+ * `showModal()`, a visible `aria-modal="true"` element with role `dialog`
+ * or `alertdialog` (Drupal's modal dialogs are these), or a visible jQuery
+ * UI dialog while a jQuery UI modal overlay is visible. If several are
+ * open, the last visible one in document order is assumed to be on top.
+ * With a modal open only the modal is walked, and focus cycling inside it
+ * is never a trap or a loop: keeping focus in is what a modal does. After
+ * the walks, a control inside the modal is focused and Escape is pressed;
+ * focus counts as released if, within half a second (for closing
+ * animations), the dialog is closed or hidden or focus has left it.
+ *
+ * Side effect: **an open modal dialog that closes on Escape is closed
+ * afterwards** (and so is a non-modal dialog that kept focus inside and
+ * closes on Escape). That is why `checkAccessibility()` runs this check
+ * last. Nothing is reopened.
  *
  * To avoid false failures every trap or loop is confirmed by walking that
  * direction again, reading the focused element after every press; only
  * elements both walks agree on are reported. A walk that cannot be judged
  * reliably (the budget ran out while focus was still reaching new elements,
- * focus stayed inside an iframe, or the second walk disagreed) produces no
- * finding and a message to `onWarning`.
+ * focus stayed inside an iframe, or the second walk disagreed), or a modal
+ * nothing inside of which can take focus, produces no finding and a
+ * message to `onWarning`.
  *
  * Elements matching `exclude` are never targets, but focus still passes
- * through them, as it does for users.
+ * through them, as it does for users. A modal matching `exclude` is still
+ * walked as the modal, but its Escape behaviour is not checked.
  *
- * Afterwards nothing is focused and the scroll position is restored, as
- * after each walk.
+ * Afterwards nothing is focused and the scroll position is restored.
  *
  * @param page The page to inspect.
  * @param options Elements to exclude and a warning callback.
@@ -105,49 +130,64 @@ export async function collectKeyboardTrapFindings(
 ): Promise<KeyboardTrapFinding[]> {
   const exclude = options.exclude ?? [];
   const warn = (message: string) => options.onWarning?.(message);
-  const handles: JSHandle<Element[]>[] = [];
+  const scroll = await page.evaluate(() => ({
+    x: window.scrollX,
+    y: window.scrollY,
+  }));
+  const modal = await page.evaluateHandle(findOpenModal);
+  const handles: JSHandle<unknown>[] = [modal];
+  const walked: JSHandle<Element[]>[] = [];
   const walk = async (direction: WalkDirection, batchSize?: number) => {
     const result = await walkFocus(page, direction, {
       batchSize,
       keepElements: true,
+      container: modal,
     });
     handles.push(result.elements!);
+    walked.push(result.elements!);
     return result;
   };
 
   try {
+    const hasModal = await modal.evaluate((m) => m !== null);
     const verdicts = new Map<WalkDirection, WalkVerdict>();
-    const traps = new Map<WalkDirection, string[]>();
+    const traps: Trap[] = [];
 
     for (const direction of DIRECTIONS) {
       const first = await walk(direction);
       let verdict = analyzeWalk(first);
 
-      if (verdict.kind === "trap" || verdict.kind === "loop") {
+      // Only the modal is walked, and focus leaving it ends the walk, so
+      // a "trap" is focus kept inside the modal: allowed.
+      if (hasModal && verdict.kind === "trap") verdict = { kind: "complete" };
+
+      // Loops are confirmed below, only if they leave anything unreached.
+      if (verdict.kind === "trap") {
         // Confirm with a walk that reads focus after every press.
         const second = await walk(direction, 1);
         const confirmed = analyzeWalk(second);
-        if (confirmed.kind !== verdict.kind) {
+        if (confirmed.kind !== "trap") {
           verdict = {
             kind: "inconclusive",
-            reason: `a second walk did not confirm the ${verdict.kind === "trap" ? "trap" : "loop"}`,
+            reason: "a second walk did not confirm the trap",
           };
-        } else if (verdict.kind === "trap" && confirmed.kind === "trap") {
-          const targets = await agreedTargets(
+        } else {
+          const trap = await agreedTrap(
             page,
+            direction,
             first,
             verdict.ids,
             second,
             confirmed.ids,
-            exclude,
           );
-          if (targets === null) {
+          handles.push(trap.elements, trap.dialog);
+          if (trap.count === 0) {
             verdict = {
               kind: "inconclusive",
               reason: "a second walk was trapped on different elements",
             };
-          } else if (targets.length > 0) {
-            traps.set(direction, targets);
+          } else {
+            traps.push(trap);
           }
         }
       }
@@ -161,14 +201,6 @@ export async function collectKeyboardTrapFindings(
     }
 
     const findings: KeyboardTrapFinding[] = [];
-    const forward = traps.get("forward");
-    const backward = traps.get("backward");
-    if (forward && backward && sameTargets(forward, backward)) {
-      findings.push(trapFinding(["forward", "backward"], forward));
-    } else {
-      if (forward) findings.push(trapFinding(["forward"], forward));
-      if (backward) findings.push(trapFinding(["backward"], backward));
-    }
 
     // A walk that ended normally went through the whole focus order, so an
     // element it missed is not in that order at all: no loop to report.
@@ -178,7 +210,22 @@ export async function collectKeyboardTrapFindings(
       loops.length > 0 &&
       all.every((v) => v.kind === "loop" || v.kind === "trap")
     ) {
-      const unreached = await findUnreached(page, handles, exclude);
+      let unreached = await findUnreached(page, walked, exclude, modal);
+      if (unreached.length > 0) {
+        // Confirm each loop with a walk that reads focus after every press,
+        // then count again with every walk made.
+        for (const direction of loops) {
+          if (analyzeWalk(await walk(direction, 1)).kind !== "loop") {
+            warn(
+              `the ${keyName(direction)} walk could not be judged (a second walk did not confirm the loop); no finding was reported for it.`,
+            );
+            unreached = [];
+          }
+        }
+        if (unreached.length > 0) {
+          unreached = await findUnreached(page, walked, exclude, modal);
+        }
+      }
       if (unreached.length > 0) {
         findings.push({
           rule: "keyboard-focus-loop",
@@ -188,20 +235,112 @@ export async function collectKeyboardTrapFindings(
         });
       }
     }
+
+    // Escape checks close dialogs, so they come after every walk.
+    if (hasModal && !(await matchesExclude(modal, exclude))) {
+      const outcome = await pressEscapeIn(page, modal);
+      if (outcome === "kept") {
+        const target = await modal.evaluateHandle((m) => [m!]);
+        handles.push(target);
+        findings.push({
+          rule: "keyboard-modal-escape",
+          targets: await generateSelectors(page, target),
+          description:
+            "Modal dialog: pressing Escape neither closes this dialog nor moves focus out of it, so keyboard users have no standard way to leave it (WCAG 2.1.2).",
+          impact: "serious",
+        });
+      } else if (outcome === "untestable") {
+        warn(
+          "nothing inside the open modal dialog can take focus, so Escape was not tested.",
+        );
+      }
+    }
+
+    // A trap inside a dialog is deliberate containment if Escape releases
+    // focus (Drupal's off-canvas dialog keeps Tab inside and closes on
+    // Escape, for example).
+    const reported: {
+      direction: WalkDirection;
+      targets: string[];
+      inDialog: boolean;
+    }[] = [];
+    const released: JSHandle<Element | null>[] = [];
+    for (const trap of traps) {
+      if (await trap.dialog.evaluate((d) => d !== null)) {
+        let isReleased = false;
+        for (const dialog of released) {
+          if (await page.evaluate(([a, b]) => a === b, [dialog, trap.dialog])) {
+            isReleased = true;
+          }
+        }
+        if (!isReleased) {
+          isReleased = (await pressEscapeIn(page, trap.dialog)) === "released";
+          if (isReleased) released.push(trap.dialog);
+        }
+        if (isReleased) continue;
+      }
+      // Focus held inside a dialog is reported on the dialog: which of its
+      // controls the walk saw can depend on the timing of the dialog's own
+      // refocusing, the dialog does not.
+      const kept = await page.evaluateHandle(
+        ({ elements, dialog, exclude }) =>
+          (dialog ? [dialog] : elements).filter(
+            (el) => !exclude.some((s) => el.closest(s) !== null),
+          ),
+        { elements: trap.elements, dialog: trap.dialog, exclude },
+      );
+      handles.push(kept);
+      const targets = await generateSelectors(page, kept);
+      const inDialog = await trap.dialog.evaluate((d) => d !== null);
+      if (targets.length > 0) {
+        reported.push({ direction: trap.direction, targets, inDialog });
+      }
+    }
+    const [one, two] = reported;
+    if (one && two && sameTargets(one.targets, two.targets)) {
+      findings.unshift(
+        trapFinding(["forward", "backward"], one.targets, one.inDialog),
+      );
+    } else {
+      findings.unshift(
+        ...reported.map((r) =>
+          trapFinding([r.direction], r.targets, r.inDialog),
+        ),
+      );
+    }
     return findings;
   } finally {
-    for (const handle of handles) await handle.dispose();
+    // Nested so one failed step cannot skip the rest of the clean-up.
+    try {
+      await blurActiveElement(page);
+      await page.evaluate(({ x, y }) => window.scrollTo(x, y), scroll);
+    } finally {
+      for (const handle of handles) await handle.dispose();
+    }
   }
+}
+
+/** A confirmed trap: the elements both walks agree on, and their dialog. */
+interface Trap {
+  direction: WalkDirection;
+  /** Trapped elements both walks agree on, in document order. */
+  elements: JSHandle<Element[]>;
+  count: number;
+  /** The dialog containing all of them, if there is one. */
+  dialog: JSHandle<Element | null>;
 }
 
 function trapFinding(
   directions: WalkDirection[],
   targets: string[],
+  inDialog: boolean,
 ): KeyboardTrapFinding {
   return {
     rule: "keyboard-trap",
     targets,
-    description: trapDescription(directions, targets.length),
+    description: inDialog
+      ? dialogTrapDescription(directions)
+      : trapDescription(directions, targets.length),
     impact: "critical",
   };
 }
@@ -209,19 +348,26 @@ function trapFinding(
 const sameTargets = (a: string[], b: string[]) =>
   a.length === b.length && a.every((target, i) => target === b[i]);
 
+const matchesExclude = (el: JSHandle<Element | null>, exclude: string[]) =>
+  el.evaluate(
+    (el, exclude) => !!el && exclude.some((s) => el.closest(s) !== null),
+    exclude,
+  );
+
 /**
- * Selectors of the trapped elements both walks agree on, in document order
- * and without excluded ones; null when they share none.
+ * The trapped elements both walks agree on (in document order) and the
+ * dialog (`<dialog>`, `role="dialog"` or `role="alertdialog"`) that
+ * contains all of them, if any.
  */
-async function agreedTargets(
+async function agreedTrap(
   page: Page,
+  direction: WalkDirection,
   first: FocusWalk,
   firstIds: number[],
   second: FocusWalk,
   secondIds: number[],
-  exclude: string[],
-): Promise<string[] | null> {
-  const agreed = await page.evaluateHandle(
+): Promise<Trap> {
+  const elements = await page.evaluateHandle(
     ({ first, firstIds, second, secondIds }) => {
       const confirmed = new Set(secondIds.map((id) => second[id]));
       return firstIds
@@ -240,36 +386,29 @@ async function agreedTargets(
       secondIds,
     },
   );
-  try {
-    const count = await agreed.evaluate((els) => els.length);
-    if (count === 0) return null;
-    const kept = await agreed.evaluateHandle(
-      (els, exclude) =>
-        els.filter((el) => !exclude.some((s) => el.closest(s) !== null)),
-      exclude,
-    );
-    try {
-      return await generateSelectors(page, kept);
-    } finally {
-      await kept.dispose();
-    }
-  } finally {
-    await agreed.dispose();
-  }
+  const dialog = await elements.evaluateHandle((els) => {
+    const selector = 'dialog, [role="dialog"], [role="alertdialog"]';
+    const dialog = els[0]?.closest(selector) ?? null;
+    return dialog && els.every((el) => dialog.contains(el)) ? dialog : null;
+  });
+  const count = await elements.evaluate((els) => els.length);
+  return { direction, elements, count, dialog };
 }
 
 /**
  * Selectors, in document order, of the elements keyboard users should reach
- * (see `collectKeyboardTrapFindings()`) that no walk focused.
+ * (see `collectKeyboardTrapFindings()`) that no walk focused. With a modal
+ * open, only elements inside it.
  */
 async function findUnreached(
   page: Page,
   walked: JSHandle<Element[]>[],
   exclude: string[],
+  modal: JSHandle<Element | null>,
 ): Promise<string[]> {
   await ensureAxe(page);
   const unreached = await page.evaluateHandle(
-    ({ walked, exclude, selector }) => {
+    ({ walked, exclude, selector, modal }) => {
       const reached = new Set<Element>(walked.flat());
       const reachedRadioGroups = new Set<string>();
       const radioGroup = (el: Element) =>
@@ -298,32 +437,13 @@ async function findUnreached(
           (r) => r.width > 0 && r.height > 0,
         ) && getComputedStyle(el).visibility === "visible";
 
-      // With a modal open, only its contents are expected to be reachable
-      // (a native modal makes the rest inert; a script modal keeps focus in
-      // on purpose). If several match, the last in document order is
-      // assumed to be on top.
-      const modals = Array.from(
-        document.querySelectorAll('[aria-modal="true"]'),
-      ).filter(isRendered);
-      try {
-        modals.push(...Array.from(document.querySelectorAll("dialog:modal")));
-      } catch {
-        // `:modal` unsupported: no native modal dialogs to consider.
-      }
-      const modal =
-        modals.sort((a, b) =>
-          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-            ? -1
-            : 1,
-        )[modals.length - 1] ?? null;
-
       const axeGlobal = (window as any).axe;
       // Same tree ownership rule as generateSelectors().
       const ownsTree = !axeGlobal._tree;
       if (ownsTree) axeGlobal.setup(document);
       try {
         return Array.from(
-          document.querySelectorAll<HTMLElement>(selector),
+          (modal ?? document).querySelectorAll<HTMLElement>(selector),
         ).filter((el) => {
           if (reached.has(el)) return false;
           const group = radioGroup(el);
@@ -333,7 +453,6 @@ async function findUnreached(
             !el.matches(":disabled") &&
             !(el instanceof HTMLInputElement && el.type === "hidden") &&
             el.closest("[inert]") === null &&
-            !(modal && !modal.contains(el)) &&
             // Inside an editing host (CKEditor and the like) the host is
             // the stop, not its contents.
             !el.parentElement?.isContentEditable &&
@@ -351,7 +470,7 @@ async function findUnreached(
         if (ownsTree) axeGlobal.teardown();
       }
     },
-    { walked, exclude, selector: REACHABLE_SELECTOR },
+    { walked, exclude, selector: REACHABLE_SELECTOR, modal },
   );
   try {
     return await generateSelectors(page, unreached);
