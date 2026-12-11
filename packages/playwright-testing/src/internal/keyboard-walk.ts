@@ -95,8 +95,8 @@ export interface WalkFocusOptions {
   budget?: number;
   /**
    * Presses between reads of the in-page log. 1 reads the focused element
-   * after every press. Pages with child frames are always walked press by
-   * press (see `walkFocus()`).
+   * after every press. Pages with a frame Tab can enter are always walked
+   * press by press (see `walkFocus()`).
    */
   batchSize?: number;
   /** Return the visited elements as `FocusWalk.elements`. */
@@ -180,7 +180,7 @@ export function classifyWalk(samples: readonly number[]): {
 /** In-page state of one walk (see `prepareWalk()`). */
 interface InPageWalk {
   tabbableCount: number;
-  /** The page has child browsing contexts (iframes, frames, objects). */
+  /** The page (or container) has a child frame Tab can enter. */
   hasFrames: boolean;
   /** Elements seen focused, indexed by id. */
   elements: Element[];
@@ -312,11 +312,12 @@ async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
  * then), and the log is read once per `batchSize` presses. Presses past the
  * end of the walk in the last batch are harmless and ignored. If a batch
  * yields fewer entries than presses (a keyup went elsewhere, for example
- * into a frame created during the walk), the rest of the walk reads the
- * focused element after every press. Pages with child frames are walked
- * that way from the start: while focus is inside a frame, keyups go to the
- * frame's document, and the page's focused element is the frame element,
- * which then counts as one stop.
+ * into a frame created or shown during the walk), the rest of the walk reads
+ * the focused element after every press. Pages with a frame Tab can enter
+ * (rendered, not `tabindex="-1"`; hidden frames cannot take focus) are
+ * walked that way from the start: while focus is inside a frame, keyups go
+ * to the frame's document, and the page's focused element is the frame
+ * element, which then counts as one stop.
  *
  * Iframes. The page cannot see inside an iframe (cross-origin ones not at
  * all), only that its focused element is the iframe element, which is
@@ -402,15 +403,20 @@ export async function walkFocus(
           const drained = await handle.evaluate((w) => w.drain());
           samples.push(...drained);
           if (drained.length !== count) {
-            // Some keyups did not reach the page: record where focus is now
-            // and continue press by press.
+            // Some keyups did not reach the page: focus went into a frame
+            // (one shown or created during the walk). Those presses were
+            // made inside the frame, so they count towards its
+            // IFRAME_TAB_CAP, not the budget. Record where focus is now and
+            // continue press by press.
             batchSize = 1;
-            samples.push(
-              await handle.evaluate((w) => {
-                w.unlisten();
-                return w.sample();
-              }),
-            );
+            const missing = count - drained.length;
+            counted -= missing;
+            const now = await handle.evaluate((w, skip) => {
+              w.unlisten();
+              return w.frameSample(skip);
+            }, skip);
+            await record(now);
+            if (now.frame && now.id === frameId) framePresses = missing;
           }
         } else {
           await page.keyboard.press("Tab");
@@ -499,6 +505,10 @@ async function prepareWalk(
 
       // Document order, open shadow roots included after their host.
       const tabbableIndex = new Map<Element, number>();
+      // A child frame Tab can enter: rendered and not removed from the tab
+      // order. Hidden ones (analytics, reCAPTCHA) cannot take focus, so they
+      // do not need the slower press-by-press walk.
+      let hasFrames = false;
       const collect = (root: Document | ShadowRoot | Element) => {
         for (const el of Array.from(root.querySelectorAll("*"))) {
           if (
@@ -508,6 +518,18 @@ async function prepareWalk(
             !(el instanceof HTMLInputElement && el.type === "hidden")
           ) {
             tabbableIndex.set(el, tabbableIndex.size);
+          }
+          if (
+            !hasFrames &&
+            el.matches("iframe, frame, object, embed") &&
+            (el as HTMLElement).tabIndex >= 0 &&
+            el.closest("[inert]") === null &&
+            Array.from(el.getClientRects()).some(
+              (r) => r.width > 0 && r.height > 0,
+            ) &&
+            getComputedStyle(el).visibility === "visible"
+          ) {
+            hasFrames = true;
           }
           if (el.shadowRoot) collect(el.shadowRoot);
         }
@@ -593,7 +615,7 @@ async function prepareWalk(
 
       return {
         tabbableCount: tabbableIndex.size,
-        hasFrames: window.frames.length > 0,
+        hasFrames,
         elements,
         frameSample,
         skipPast(id, skip) {

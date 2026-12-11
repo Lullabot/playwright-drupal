@@ -131,6 +131,54 @@ for (const [name, options] of [
   });
 }
 
+test("a hidden iframe does not slow the walk, and one shown during the walk is still handled", async ({
+  page,
+}) => {
+  // Hidden at the start, so the walk reads focus in batches; focusing
+  // #before shows the trapping iframe, which Tab then enters mid-batch.
+  await loadWithFrames(
+    page,
+    `<iframe title="Tracking" style="display:none" srcdoc="x"></iframe>
+    <a href="/before" id="before" onfocus="document.getElementById('widget').hidden = false">Before</a>
+    <iframe title="Widget" id="widget" hidden srcdoc="${srcdoc(trapping)}"></iframe>
+    <a href="/after" id="after">After</a>`,
+  );
+
+  // Batched: presses overshoot the end of the walk within the last batch.
+  const batched = await walkFocus(page, "forward");
+  expect(batched.endReason).toBe("left-document");
+  expect(batched.stops.map((s) => s.selector)).toEqual([
+    "#before",
+    "#widget",
+    "#after",
+  ]);
+  expect(batched.stuckIframes).toEqual([
+    { selector: "#widget", src: "srcdoc" },
+  ]);
+
+  await page.evaluate(() => {
+    document.getElementById("widget")!.hidden = true;
+  });
+  const { findings, warnings } = await inspect(page);
+  expect(findings).toEqual([]);
+  expect(warnings).toEqual([
+    expect.stringMatching(/^focus stayed inside the iframe #widget/),
+  ]);
+});
+
+test("a hidden iframe alone keeps the batched walk", async ({ page }) => {
+  await load(
+    page,
+    `<iframe title="Tracking" style="display:none" srcdoc="x"></iframe>
+    ${links(3)}`,
+  );
+  const walk = await walkFocus(page, "forward");
+  expect(walk.endReason).toBe("left-document");
+  // Press by press stops one press after the last stop; a batch of 32
+  // overshoots.
+  expect(walk.presses).toBeGreaterThan(walk.stops.length + 1);
+});
+
 test("cross-origin iframes: links pass, a trap warns", async ({ page }) => {
   await page.route("https://embed.test/**", (route) =>
     route.fulfill({
