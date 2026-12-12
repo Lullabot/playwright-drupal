@@ -119,6 +119,40 @@ can still clear those incidental states while preserving the requested styling
 through both the screenshot and accessibility scan. See [Force CSS pseudo-states](screenshots-and-visual-comparisons.md#force-css-pseudo-states) for the
 declarative visual-diff configuration and a custom-test example.
 
+#### Check the real tab order
+
+Forcing `:focus-visible` can draw a focus ring on a button with `tabindex="-1"`.
+Such a button is skipped by sequential keyboard navigation. Pair a focus-ring
+screenshot with an assertion that pressing Tab actually moves focus to the
+button. For example, on a settings page where Save should be the first tab stop:
+
+```typescript
+import { expect, test } from '@playwright/test';
+import { forcePseudoState } from '@lullabot/playwright-testing';
+
+test('Save shows a focus ring and is reachable by Tab', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Forcing pseudo-states requires CDP');
+  await page.goto('/settings');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+
+  const clear = await forcePseudoState(page, '#save', ['focus-visible']);
+  try {
+    await expect(save).toHaveScreenshot('save-focused.png');
+  } finally {
+    await clear();
+  }
+
+  await page.keyboard.press('Tab');
+  await expect(save).toBeFocused();
+});
+```
+
+Run the CSS screenshot and keyboard check in the same browser project so that
+the viewport and rendering configuration stay consistent. If your browser runs
+remotely, the attached Chromium session must support page-level CDP commands.
+The same workflow was verified over `chromium.connectOverCDP()` with a
+[Cloudbrowser virtual browser](https://cloudbrowser.tv/virtual-browser).
+
 ### openAllDetails()
 
 `openAllDetails(page: Page): Promise<void>`
