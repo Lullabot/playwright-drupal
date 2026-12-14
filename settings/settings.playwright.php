@@ -75,6 +75,31 @@ if (defined('DRUPAL_TEST_IN_CHILD_SITE') && DRUPAL_TEST_IN_CHILD_SITE) {
     // caches for database caching, but has no real effect in that case.
     $settings['cache_prefix']['default'] = $id;
     $settings['memcache']['key_prefix'] = $id;
+
+    // playwright:prepare writes this marker with PLAYWRIGHT_KEEP_CACHES=1,
+    // when the test site keeps the warm caches copied with the base database.
+    // It holds the site path the base site was installed from.
+    $keep_caches_marker = ($app_root ?? '') . '/sites/simpletest/' . $numeric . '/.playwright-keep-caches';
+    if (is_file($keep_caches_marker)) {
+      // Share CSS and JS aggregates between test sites. They are named by a
+      // hash of their contents, so the first test to build one saves the
+      // rest the work. playwright:install clears them.
+      $settings['file_assets_path'] = 'sites/simpletest/assets';
+
+      // The cached container's key includes container_yamls. settings.php
+      // usually adds "$app_root/$site_path/services.yml", which differs for
+      // every test site, so no test site could reuse the container cached in
+      // the base database. Each test site's copy of these files is identical
+      // to the base site's, so point at the base site's.
+      $base_site_path = trim((string) file_get_contents($keep_caches_marker)) ?: 'sites/default';
+      foreach ($settings['container_yamls'] ?? [] as $delta => $yaml) {
+        $settings['container_yamls'][$delta] = str_replace(
+          'sites/simpletest/' . $numeric . '/',
+          $base_site_path . '/',
+          $yaml,
+        );
+      }
+    }
   }
 }
 

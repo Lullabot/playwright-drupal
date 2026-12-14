@@ -757,3 +757,66 @@ cleanup_drupal_project() {
     # the GitHub Actions upload-artifact step can collect it.
   fi
 }
+
+write_keep_caches_test() {
+  PROJECT_DIR="$(cat "$BATS_FILE_TMPDIR/project_dir")"
+
+  cd "$PROJECT_DIR"
+
+  # With PLAYWRIGHT_KEEP_CACHES=1 a test site keeps the base site's router,
+  # rebuilt only for its own paths. Without that rebuild, CSS and JS
+  # aggregates and image style derivatives are routed under the base site's
+  # files directory and return 404.
+  cat > test/playwright/tests/keep-caches.spec.ts << 'TESTEOF'
+import { test, expect, execDrushInTestSite } from '@packages/playwright-drupal';
+
+test('test site serves CSS and JS aggregates', async ({ page }) => {
+  const aggregates: { url: string; status: number }[] = [];
+  page.on('response', (response) => {
+    if (/\/(css|js)\/(css|js)_[^/?]+\.(css|js)/.test(response.url())) {
+      aggregates.push({ url: response.url(), status: response.status() });
+    }
+  });
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+
+  expect(aggregates.length).toBeGreaterThan(0);
+  for (const aggregate of aggregates) {
+    expect(aggregate.status, aggregate.url).toBe(200);
+  }
+});
+
+test('test site serves image style derivatives', async ({ page }) => {
+  // The command runs through a shell, inside double quotes: no PHP
+  // variables, since the shell would expand them.
+  const php = [
+    "@mkdir(DRUPAL_ROOT . '/' . \\Drupal\\Core\\StreamWrapper\\PublicStream::basePath(), 0775, TRUE);",
+    "copy(DRUPAL_ROOT . '/core/misc/druplicon.png', 'public://keep-caches.png');",
+    "echo \\Drupal\\image\\Entity\\ImageStyle::load('thumbnail')->buildUrl('public://keep-caches.png');",
+  ].join(' ');
+  const result = await execDrushInTestSite(`ev "${php}"`);
+  const url = result.stdout.trim().split('\n').pop() as string;
+  expect(url).toContain('/files/styles/thumbnail/');
+
+  // Drush builds the URL with its own host, so request only the path, from
+  // the test's baseURL. page.request shares the context's test site cookie.
+  const { pathname, search } = new URL(url);
+  const response = await page.request.get(pathname + search);
+  expect(response.status(), url).toBe(200);
+  expect(response.headers()['content-type']).toMatch(/^image\//);
+});
+TESTEOF
+}
+
+run_keep_caches_test() {
+  PROJECT_DIR="$(cat "$BATS_FILE_TMPDIR/project_dir")"
+
+  cd "$PROJECT_DIR"
+
+  set +e
+  ddev exec -d /var/www/html/test/playwright env PLAYWRIGHT_KEEP_CACHES=1 \
+    npx playwright test tests/keep-caches.spec.ts \
+    2>&1 | tee "$BATS_FILE_TMPDIR/keep_caches_output.txt" >&3
+  echo "${PIPESTATUS[0]}" > "$BATS_FILE_TMPDIR/keep_caches_exit_code"
+  set -e
+}
