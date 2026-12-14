@@ -137,7 +137,11 @@ export async function collectFocusStateContrastFindings(
         await blurActiveElement(page);
       } finally {
         try {
-          await page.evaluate(({ x, y }) => window.scrollTo(x, y), scroll);
+          await page.evaluate(
+            ({ x, y }) =>
+              window.scrollTo({ left: x, top: y, behavior: "instant" }),
+            scroll,
+          );
         } finally {
           await handle?.dispose();
         }
@@ -576,7 +580,11 @@ async function prepare(
         );
         if (!rect) return null;
         if (!inView(rect)) {
-          el.scrollIntoView({ block: "center", inline: "center" });
+          el.scrollIntoView({
+            block: "center",
+            inline: "center",
+            behavior: "instant",
+          });
           rect = Array.from(el.getClientRects()).find(
             (r) => r.width > 0 && r.height > 0,
           );

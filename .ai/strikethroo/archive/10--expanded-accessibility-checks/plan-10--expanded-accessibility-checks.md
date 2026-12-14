@@ -315,9 +315,9 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 **Parallel Tasks:**
 - ✔️ Task 13: Iframe fallback for the keyboard walk (depends on: 12)
 
-### Phase 13: Deliver PR 4 and Hand Off
+### ✅ Phase 13: Deliver PR 4 and Hand Off
 **Parallel Tasks:**
-- Task 14: Document and deliver PR 4, hand off release (depends on: 13)
+- ✔️ Task 14: Document and deliver PR 4, hand off release (depends on: 13)
 
 ### Post-phase Actions
 - After each phase: run `npm run lint && npm run format:check`, then create a conventional commit on the current PR branch (POST_PHASE). Breaking-change markers (`feat(a11y)!:`) only on the commits that enable a check by default (Tasks 05, 08, 11).
@@ -326,3 +326,32 @@ The chain after Task 04 is deliberately linear: each PR branch is stacked on the
 ### Execution Summary
 - Total Phases: 13
 - Total Tasks: 14
+
+## Execution Summary
+
+**Status**: ✅ Completed Successfully
+**Completed Date**: 2026-12-11
+
+### Results
+Epic #463 was delivered as four PRs merged into `feature/463-expanded-a11y-checks`: #475 (shared setup), #476 (accessible names, #403), #478 (focus and hover state contrast, #401) and #480 (keyboard traps, #402). Draft PR #477 takes the feature branch to `main`. `checkAccessibility()` now runs the accessible names, focus/hover contrast and keyboard trap checks by default, each with an opt-out and a standalone function in both packages. The focus/hover and keyboard checks use their own findings-only baseline files.
+
+Follow-up branch `fix/463-a11y-testing-fixes` (not yet pushed) adds two fixes found while testing on a real Drupal site, plus this wrap-up.
+
+### Noteworthy Events
+- **Code review gate:** `{"kind":"skipped","reason":"no-reviewer-candidate","detail":"No reviewer candidate; review gate skipped. claude is excluded as the current harness. codex: Harness executable 'codex' was not found on PATH. cursor: Harness executable 'cursor-agent' was not found on PATH. gemini: Harness executable 'gemini' was not found on PATH. copilot: Harness executable 'copilot' was not found on PATH. opencode: Harness executable 'opencode' was not found on PATH.","action":"continue","codeReview":"Failed; No reviewer performed a certified review. No reviewer candidate; review gate skipped. claude is excluded as the current harness. codex: Harness executable 'codex' was not found on PATH. cursor: Harness executable 'cursor-agent' was not found on PATH. gemini: Harness executable 'gemini' was not found on PATH. copilot: Harness executable 'copilot' was not found on PATH. opencode: Harness executable 'opencode' was not found on PATH."}`
+  The gate found no second harness on this machine, so no independent review ran and there were no findings to act on. This is not a clean review.
+- **Escape check changed:** `keyboard-modal-escape` was dropped as a finding. By user decision, a dialog that Escape does not release gets an `Accessibility warning`, with no close-button detection.
+- **Real-site testing:** lullabot.com-d8 was tested locally only, with planted problems; nothing was committed or pushed there. Every check caught its planted problem except hover contrast on `/contact`.
+- **Hover miss:** the site uses `scroll-behavior: smooth`, so `scrollIntoView()` animated and the hover check skipped the link. Fixed by scrolling with `behavior: "instant"`, also when restoring scroll after the focus, hover and keyboard checks.
+- **Duplicate link names:** these fail WCAG 2.4.9 (AAA) and fail 2.4.4 (A) only when the surrounding context does not tell the links apart, so they are now warnings. The `names` baseline kind and the `checkAccessibleNames()` `baseline` option were removed; neither had been released. A hard-coded production URL beside a relative link to the same page is left as a warning by user decision.
+- **Self Validation:**
+  - Passed locally: lint, format check, unit tests (217 root, 310 package), the a11y browser suite (171 in three browsers), autofocus tests and the consumer test.
+  - DDEV integration (`test:bats`, part of `test:all`) could not run locally because Docker ran out of disk space. CI integration jobs passed on `1af13e6`.
+  - `docs:build` could not run locally (`uvx` not installed); CI and the Tugboat docs preview passed on `1af13e6`.
+  - The new commits still need CI.
+- **Root README:** the major-version note was removed at the user's request.
+
+### Necessary follow-ups
+- Open a PR from `fix/463-a11y-testing-fixes` into the feature branch and confirm CI, including DDEV integration and the docs build.
+- Fix the pre-existing `waitForFrames` hang in `packages/playwright-testing/src/frames.ts` for `srcdoc` and `about:blank` iframes, in a separate PR.
+- Merge #477 into `main` and confirm Release Please proposes major versions for both packages.

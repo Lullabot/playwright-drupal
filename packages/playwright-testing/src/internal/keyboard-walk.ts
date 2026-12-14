@@ -696,7 +696,11 @@ async function prepareWalk(
           window.removeEventListener("keyup", onKeyUp, true);
           blurAll();
           sentinel.remove();
-          window.scrollTo(scroll.x, scroll.y);
+          window.scrollTo({
+            left: scroll.x,
+            top: scroll.y,
+            behavior: "instant",
+          });
         },
       };
     },
