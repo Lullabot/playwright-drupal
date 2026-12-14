@@ -192,3 +192,27 @@ describe("waitForCleanup", () => {
     await expect(pending).resolves.toBeUndefined();
   });
 });
+
+describe("parsePrepareUserAgent", () => {
+  it("reads the user agent from prepare's output", async () => {
+    const { parsePrepareUserAgent } = await import("./test");
+    const output =
+      "Copying files\nPLAYWRIGHT_UA=simpletest123%3A1%3Asalt%3Ahmac\nDone\n";
+    expect(parsePrepareUserAgent(output)).toBe(
+      "simpletest123%3A1%3Asalt%3Ahmac",
+    );
+  });
+
+  it("reads it from a line Task prefixed with the task name", async () => {
+    // Projects with `output: prefixed` in their Taskfile.
+    const { parsePrepareUserAgent } = await import("./test");
+    const output = "[playwright:prepare] PLAYWRIGHT_UA=simpletest123%3Aabc\n";
+    expect(parsePrepareUserAgent(output)).toBe("simpletest123%3Aabc");
+  });
+
+  it("returns undefined when prepare printed no user agent", async () => {
+    const { parsePrepareUserAgent } = await import("./test");
+    expect(parsePrepareUserAgent("")).toBeUndefined();
+    expect(parsePrepareUserAgent("PLAYWRIGHT_UA=\n")).toBeUndefined();
+  });
+});

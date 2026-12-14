@@ -92,6 +92,16 @@ export function waitForCleanup(
 }
 
 /**
+ * Find the user agent that `playwright:prepare` printed.
+ *
+ * Task may prefix each line with the task name (`output: prefixed`), so the
+ * marker is matched anywhere in a line.
+ */
+export function parsePrepareUserAgent(output: string): string | undefined {
+  return output.match(/PLAYWRIGHT_UA=(\S+)/)?.[1];
+}
+
+/**
  * Set a simpletest cookie for routing the tests to a separate database.
  */
 const testBase = base_test.extend<DrupalTestOptions>({
@@ -120,13 +130,20 @@ const testBase = base_test.extend<DrupalTestOptions>({
 
     // Copy the base database to a new one.
     const install = task("playwright:prepare test_id=" + id);
+    let prepareOutput = "";
+    install.stdout?.on("data", (data) => {
+      prepareOutput += data.toString();
+    });
 
     // Wait for the installation to complete.
     await waitForPrepare(install);
 
     // After installation, set the right cookie in the browser so tests are
-    // routed correctly.
-    const ua = taskSync("-o group playwright:ua test_id=" + id).toString();
+    // routed correctly. Use the user agent prepare printed: generating
+    // another would invalidate the one prepare used for its health check.
+    const ua =
+      parsePrepareUserAgent(prepareOutput) ??
+      taskSync("-o group playwright:ua test_id=" + id).toString();
 
     if (typeof process.env.DDEV_HOSTNAME !== "undefined") {
       await context.addCookies([

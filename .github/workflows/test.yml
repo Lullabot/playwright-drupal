@@ -170,7 +170,7 @@ jobs:
           version: 3.x
 
       - name: Run shell tests
-        run: bats test/mutex.bats test/settings.bats test/health-check.bats test/prepare.bats
+        run: bats test/mutex.bats test/settings.bats test/health-check.bats test/prepare.bats test/playwright-ua.bats
 
   test:
     needs: build
