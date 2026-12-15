@@ -5,7 +5,10 @@
  * @file
  * Prints the SIMPLETEST_USER_AGENT cookie value for a test site.
  *
- * Usage: playwright-ua <test_id>
+ * Usage: playwright-ua <drupal_root> <test_id>
+ *
+ * <drupal_root> is the directory holding core/ and autoload.php, as the
+ * Taskfile's DOCROOT resolves it.
  *
  * drupal_generate_test_ua() needs only the autoloader and bootstrap.inc, so
  * this avoids a full Drush bootstrap. Booting Drupal here would also touch
@@ -18,27 +21,16 @@
  * Colons are URL-escaped so the value can be used directly as a cookie.
  */
 
-$test_id = $argv[1] ?? '';
-if (!preg_match('/^\d+$/', $test_id)) {
-  fwrite(STDERR, "Usage: playwright-ua <test_id>\n");
+$drupal_root = rtrim($argv[1] ?? '', '/');
+$test_id = $argv[2] ?? '';
+if ($drupal_root === '' || !preg_match('/^\d+$/', $test_id)) {
+  fwrite(STDERR, "Usage: playwright-ua <drupal_root> <test_id>\n");
   exit(1);
 }
 
-$project_root = getenv('PLAYWRIGHT_DRUPAL_ROOT') ?: getcwd();
-
-$docroot = 'web';
-$composer_json_path = "$project_root/composer.json";
-if (file_exists($composer_json_path)) {
-  $composer = json_decode(file_get_contents($composer_json_path), TRUE);
-  if (isset($composer['extra']['drupal-scaffold']['locations']['web-root'])) {
-    $docroot = rtrim($composer['extra']['drupal-scaffold']['locations']['web-root'], '/');
-  }
-}
-
-$drupal_root = "$project_root/$docroot";
 $bootstrap_path = "$drupal_root/core/includes/bootstrap.inc";
 if (!file_exists($bootstrap_path)) {
-  fwrite(STDERR, "bootstrap.inc not found at $bootstrap_path. Check your composer.json drupal-scaffold.locations.web-root setting.\n");
+  fwrite(STDERR, "bootstrap.inc not found at $bootstrap_path.\n");
   exit(1);
 }
 
@@ -48,7 +40,8 @@ if (!is_dir($site_dir)) {
   exit(1);
 }
 
-require_once "$project_root/vendor/autoload.php";
+// The scaffolded autoload.php follows Composer's vendor-dir.
+require_once "$drupal_root/autoload.php";
 // Defines DRUPAL_ROOT from its own location.
 require_once $bootstrap_path;
 

@@ -127,40 +127,40 @@ describe("a11y fixture wrapper functions", () => {
 });
 
 // A minimal stand-in for the child process returned by task(). The fixture
-// only ever listens for the 'error' and 'exit' events, so an EventEmitter is
+// only ever listens for the 'error' and 'close' or 'exit' events, so an EventEmitter is
 // enough to drive both code paths without spawning a real process.
 function fakeChild(): ChildProcess {
   return new EventEmitter() as unknown as ChildProcess;
 }
 
 describe("waitForPrepare", () => {
-  it("resolves when the process exits with code 0", async () => {
+  it("resolves when the process closes with code 0", async () => {
     const { waitForPrepare } = await import("./test");
     const child = fakeChild();
     const pending = waitForPrepare(child);
-    child.emit("exit", 0);
+    child.emit("close", 0);
     await expect(pending).resolves.toBeUndefined();
   });
 
-  it("rejects when the process exits with a non-zero code", async () => {
+  it("rejects when the process closes with a non-zero code", async () => {
     const { waitForPrepare } = await import("./test");
     const child = fakeChild();
     const pending = waitForPrepare(child);
-    child.emit("exit", 1);
+    child.emit("close", 1);
     await expect(pending).rejects.toThrow("Task errored with exit code 1");
   });
 
-  it("rejects when the process exits with a null code", async () => {
+  it("rejects when the process closes with a null code", async () => {
     const { waitForPrepare } = await import("./test");
     const child = fakeChild();
     const pending = waitForPrepare(child);
-    child.emit("exit", null);
+    child.emit("close", null);
     await expect(pending).rejects.toThrow("Task errored with exit code null");
   });
 
   it("rejects with the underlying error when the process fails to spawn", async () => {
     // This is the regression case: a spawn failure emits 'error' but never
-    // 'exit', so without the 'error' listener the fixture would hang until
+    // 'close', so without the 'error' listener the fixture would hang until
     // Playwright's test timeout instead of failing fast.
     const { waitForPrepare } = await import("./test");
     const child = fakeChild();

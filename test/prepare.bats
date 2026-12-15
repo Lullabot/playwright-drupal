@@ -160,11 +160,11 @@ EOF
 @test "prepare: generates the user agent with bin/playwright-ua when it is found" {
   make_site web/sites/default
   mkdir -p "$PROJECT/bin"
-  printf '<?php echo "script-ua-" . $argv[1];\n' >"$PROJECT/bin/playwright-ua"
+  printf '<?php echo "script-ua-" . $argv[1] . "-" . $argv[2];\n' >"$PROJECT/bin/playwright-ua"
   # Drush must not be used.
   printf '#!/bin/sh\nexit 1\n' >"$STUBS/drush"
 
   run prepare
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PLAYWRIGHT_UA=script-ua-123"* ]]
+  [[ "$output" == *"PLAYWRIGHT_UA=script-ua-web-123"* ]]
 }

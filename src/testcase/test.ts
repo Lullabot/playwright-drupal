@@ -58,15 +58,18 @@ export interface A11yFixture {
  *
  * Rejects if the process fails to spawn (the `'error'` event, e.g. ENOENT when
  * `task` is not on PATH) or exits with a non-zero/null code. Without the
- * `'error'` listener a spawn failure never emits `'exit'`, so the test would
+ * `'error'` listener a spawn failure never emits `'close'`, so the test would
  * hang until Playwright's timeout instead of failing fast.
+ *
+ * Waits for `'close'` rather than `'exit'`: stdout may still be open at
+ * `'exit'`, and the fixture parses the user agent from prepare's output.
  */
 export function waitForPrepare(
   install: child_process.ChildProcess,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     install.on("error", reject);
-    install.on("exit", (code) => {
+    install.on("close", (code) => {
       if (code === null || code > 0) {
         reject(new Error("Task errored with exit code " + code));
         return;

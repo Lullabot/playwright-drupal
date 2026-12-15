@@ -208,7 +208,7 @@ tasks:
         # no lock. Drush does, since its bootstrap writes to the base database.
         UA_SCRIPT={{ shellQuote .UA_SCRIPT }}
         if [[ -n $UA_SCRIPT ]]; then
-          UA=$(php "$UA_SCRIPT" {{ shellQuote .test_id }})
+          UA=$(php "$UA_SCRIPT" {{ shellQuote .DOCROOT }} {{ shellQuote .test_id }})
         else
           UA=$(flock /tmp/sqlite/.lock drush ev 'echo drupal_generate_test_ua("test{{ shellQuote .test_id }}");' | sed 's/:/%3A/g')
         fi
@@ -251,7 +251,7 @@ tasks:
       - |
         UA_SCRIPT={{ shellQuote .UA_SCRIPT }}
         if [[ -n $UA_SCRIPT ]]; then
-          php "$UA_SCRIPT" {{ shellQuote .test_id }}
+          php "$UA_SCRIPT" {{ shellQuote .DOCROOT }} {{ shellQuote .test_id }}
         else
           PLAYWRIGHT_SETUP=1 drush ev 'echo drupal_generate_test_ua("test{{ shellQuote .test_id }}");' | sed 's/:/%3A/g'
         fi
