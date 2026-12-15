@@ -507,7 +507,7 @@ describe("checkAccessibility additional checks", () => {
     expect(mockAssertCheckFindings).not.toHaveBeenCalled();
     expect(testInfo.annotations).toContainEqual({
       type: "Accessibility warning",
-      description: `Accessible names check: ${nameFinding.description} Links: ${nameFinding.targets.join(", ")}. No finding was reported.`,
+      description: `Accessible names check: ${nameFinding.description} Links: ${nameFinding.targets.join(", ")}. This is a warning and does not fail the test.`,
     });
   });
 
@@ -662,6 +662,83 @@ describe("checkAccessibility additional checks", () => {
         .filter((a) => a.type === "Stale a11y baseline entry")
         .map((a) => a.description),
     ).toEqual(["duplicate-link-name on footer a — no longer detected"]);
+  });
+
+  it("fails softly, naming the check, when a check throws, and runs the rest", async () => {
+    const toBe = vi.fn();
+    mockExpectSoft.mockReturnValueOnce({ toBe } as any);
+    mockCollectFocusStateContrastFindings.mockRejectedValue(
+      new Error("page script threw"),
+    );
+    await checkAccessibility(
+      { isClosed: () => false } as any,
+      makeTestInfo() as any,
+      { bestPracticeMode: "off" },
+    );
+
+    expect(mockExpectSoft).toHaveBeenCalledWith(
+      null,
+      "Focus states check could not run: page script threw",
+    );
+    expect(toBe).toHaveBeenCalledWith("check completed");
+    expect(mockCollectKeyboardTrapFindings).toHaveBeenCalled();
+    expect(mockAssertCheckFindings.mock.calls.map((call) => call[1])).toEqual([
+      "keyboard",
+    ]);
+  });
+
+  it("rethrows a check's error once the page has closed", async () => {
+    mockCollectKeyboardTrapFindings.mockRejectedValue(
+      new Error("Target page has been closed"),
+    );
+    await expect(
+      checkAccessibility(
+        { isClosed: () => true } as any,
+        makeTestInfo() as any,
+      ),
+    ).rejects.toThrow("Target page has been closed");
+  });
+
+  it("does not report baseline entries for checks that did not run as stale", async () => {
+    const testInfo = makeTestInfo();
+    await checkAccessibility({} as any, testInfo as any, {
+      bestPracticeMode: "off",
+      focusStates: false,
+      keyboardTraps: false,
+      baseline: [
+        {
+          rule: "focus-state-color-contrast",
+          targets: ["nav a"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-1",
+        },
+        {
+          rule: "keyboard-trap",
+          targets: ["#widget"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-2",
+        },
+        {
+          // Best-practice only, so the scan that matches it is off.
+          rule: "region",
+          targets: ["main"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-3",
+        },
+        {
+          rule: "image-alt",
+          targets: ["img"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-4",
+        },
+      ],
+    });
+
+    expect(
+      testInfo.annotations
+        .filter((a) => a.type === "Stale a11y baseline entry")
+        .map((a) => a.description),
+    ).toEqual(["image-alt on img — no longer detected"]);
   });
 });
 

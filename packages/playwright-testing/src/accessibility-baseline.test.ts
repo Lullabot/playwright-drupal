@@ -853,7 +853,27 @@ describe("accessibility baseline", () => {
       expect(baselined).toHaveLength(1);
     });
 
-    it("rejects a persisted waiver whose metadata is still TODO", async () => {
+    it("fails before scanning when an in-code baseline is not valid", async () => {
+      mockAnalyze.mockResolvedValue(makeAxeResults());
+      await expect(
+        checkAccessibility(makePage() as any, makeTestInfo() as any, {
+          bestPracticeMode: "off",
+          baseline: [
+            {
+              rule: "color-contrast",
+              targets: ["#known"],
+              reason: "",
+              willBeFixedIn: "PROJ-1",
+            },
+          ],
+        }),
+      ).rejects.toThrow(
+        /^checkAccessibility: the in-code baseline is not valid: .*reason/,
+      );
+      expect(mockAnalyze).not.toHaveBeenCalled();
+    });
+
+    it("fails, naming the file, when a persisted waiver is still TODO", async () => {
       mockAnalyze.mockResolvedValue(
         makeAxeResults({
           violations: [makeViolation("color-contrast", [["#known"]])],
@@ -883,11 +903,20 @@ describe("accessibility baseline", () => {
         snapshotsDir: tmpDir,
         title: "unfinished test",
       });
-      await expect(
-        checkAccessibility(makePage() as any, testInfo as any, {
-          bestPracticeMode: "off",
-        }),
-      ).rejects.toThrow("requires a reason");
+      // The rest of the checks still run: the invalid file is an assertion
+      // failure that names the file, not an error thrown mid-check.
+      await checkAccessibility(makePage() as any, testInfo as any, {
+        bestPracticeMode: "off",
+      });
+      expect(mockExpectHard).toHaveBeenCalledWith(
+        null,
+        expect.stringMatching(
+          /^WCAG scan: the baseline file .*unfinished-test-1\.a11y-baseline\.json is not valid: .*requires a reason.*Fill in reason and willBeFixedIn/s,
+        ),
+      );
+      expect(mockToBe).toHaveBeenCalledWith(
+        "a valid accessibility baseline file",
+      );
     });
 
     it("keeps stale detection independent for each scan-specific on-disk baseline", async () => {
