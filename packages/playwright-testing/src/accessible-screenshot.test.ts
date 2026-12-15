@@ -466,18 +466,6 @@ describe("takeAccessibleScreenshot hover handling", () => {
     expect(mockToHaveScreenshot).toHaveBeenCalledWith({ timeout: 10000 });
   });
 
-  it("passes a longer timeout through and raises a shorter one to 10 seconds", async () => {
-    await takeAccessibleScreenshot({} as any, makeTestInfo() as any, {
-      timeout: 60000,
-    });
-    expect(mockToHaveScreenshot).toHaveBeenLastCalledWith({ timeout: 60000 });
-
-    await takeAccessibleScreenshot({} as any, makeTestInfo() as any, {
-      timeout: 5000,
-    });
-    expect(mockToHaveScreenshot).toHaveBeenLastCalledWith({ timeout: 10000 });
-  });
-
   it("passes a screenshot name to toHaveScreenshot() before the options", async () => {
     await takeAccessibleScreenshot({} as any, makeTestInfo() as any, {
       name: "home-desktop.png",

@@ -129,22 +129,6 @@ export function defaultTestFunction(
     if (maskColor) {
       screenshotOptions.maskColor = maskColor;
     }
-
-    // Most-specific-wins for timeout: testCase > group > config.
-    const timeout =
-      testCase.timeout ??
-      group.timeout ??
-      config?.timeout ??
-      configuredScreenshotOptions.timeout;
-    if (timeout !== undefined) {
-      screenshotOptions.timeout = timeout;
-      // takeAccessibleScreenshot() already allows at least 10 seconds inside
-      // the test's own timeout, so extend the test by only the extra time. A
-      // test timeout of 0 means no limit, so leave it alone.
-      if (testInfo.timeout > 0 && timeout > 10000) {
-        testInfo.setTimeout(testInfo.timeout + timeout - 10000);
-      }
-    }
     const a11yBaseline =
       testCase.a11yBaseline ??
       group.a11yBaseline ??
@@ -358,13 +342,6 @@ export type VisualDiffUrlConfig = {
    */
   maskColor?: string;
   /**
-   * Time in milliseconds for toHaveScreenshot() to get two matching captures.
-   * Values under 10 seconds are raised to 10 seconds. The test's timeout is
-   * extended by the time above 10 seconds. Can be overridden at the group or
-   * test-case level.
-   */
-  timeout?: number;
-  /**
    * Accessibility baseline for managing known violations.
    * When provided, violations matching the baseline are suppressed and
    * toMatchSnapshot() is skipped in favour of baseline-driven assertions.
@@ -434,11 +411,6 @@ export type BaseVisualDiff = {
    * Overrides the mask color set at less-specific levels (config or group).
    */
   maskColor?: string;
-  /**
-   * Time in milliseconds for toHaveScreenshot() to get two matching captures.
-   * Overrides the timeout set at less-specific levels (config or group).
-   */
-  timeout?: number;
   /**
    * Cross-browser hover and focus states to apply while capturing the
    * screenshot and running its accessibility scan.

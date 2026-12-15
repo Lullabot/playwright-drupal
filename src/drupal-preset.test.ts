@@ -45,7 +45,6 @@ describe("Drupal screenshot preset", () => {
       { project: { name: "desktop safari" } } as any,
       {
         threshold: 0.2,
-        timeout: 60000,
         accessibility: {
           disableDefaultExclusions: true,
           bestPracticeExclude: [".explicit"],
@@ -60,7 +59,6 @@ describe("Drupal screenshot preset", () => {
     );
 
     expect(options.threshold).toBe(0.2);
-    expect(options.timeout).toBe(60000);
     expect(options.accessibility?.bestPracticeExclude).toEqual([".explicit"]);
     expect(options.accessibility).not.toHaveProperty(
       "disableDefaultExclusions",
