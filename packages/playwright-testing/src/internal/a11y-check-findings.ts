@@ -41,6 +41,32 @@ export const CHECK_LABELS: Record<CheckKind, string> = {
   keyboard: "Keyboard trap check",
 };
 
+/** The rule IDs each baselined check can report. */
+export const CHECK_RULES: Record<CheckScanKind, readonly string[]> = {
+  "focus-states": ["hover-state-color-contrast", "focus-state-color-contrast"],
+  keyboard: ["keyboard-trap", "keyboard-focus-loop"],
+};
+
+let nodeAxe: typeof import("axe-core") | undefined;
+
+/**
+ * axe rules tagged `best-practice` that none of `wcagTags` covers: the rules
+ * only the best-practice scan runs. Read from axe-core's rule metadata in
+ * Node, resolved through `@axe-core/playwright` like `axeSource()`.
+ */
+export function bestPracticeOnlyRules(wcagTags: readonly string[]): string[] {
+  if (nodeAxe === undefined) {
+    const fromAxePlaywright = createRequire(
+      require.resolve("@axe-core/playwright"),
+    );
+    nodeAxe = fromAxePlaywright("axe-core") as typeof import("axe-core");
+  }
+  return nodeAxe
+    .getRules(["best-practice"])
+    .filter((rule) => !rule.tags.some((tag) => wcagTags.includes(tag)))
+    .map((rule) => rule.ruleId);
+}
+
 /** One problem reported by a check, in the shape baselines match on. */
 export interface CheckFinding {
   /** Rule ID, e.g. `duplicate-link-name`. Matched against baseline `rule`. */

@@ -39,6 +39,13 @@ export interface ScanContext {
   scan: ScanKind;
   expectFn: typeof expect | typeof expect.soft;
   scanLabel: string;
+  /**
+   * Rules no scan or check of this `checkAccessibility()` call ran (an
+   * opted-out check, or the best-practice scan when it is off). Their
+   * entries in a shared in-code baseline could not be matched, so they are
+   * not reported as stale.
+   */
+  notRun?: ReadonlySet<string>;
 }
 
 /**
@@ -66,6 +73,15 @@ export async function dispatchAssertion(
   sharedBaselineMatches?: Set<number>,
 ): Promise<void> {
   if (inCodeBaseline) {
+    try {
+      validateAccessibilityBaseline(inCodeBaseline);
+    } catch (error) {
+      // A mistake in the test code: fail at once, saying where it is.
+      throw new Error(
+        `${ctx.scanLabel}: the in-code baseline is not valid: ${messageOf(error)}`,
+        { cause: error },
+      );
+    }
     return assertBaseline(ctx, inCodeBaseline, sharedBaselineMatches);
   }
 
@@ -88,6 +104,20 @@ export async function dispatchAssertion(
 
   const existing = await readBaselineFile(filePath);
   if (existing) {
+    try {
+      validateAccessibilityBaseline(existing.violations);
+    } catch (error) {
+      // Usually a seeded file whose TODO reason and willBeFixedIn have not
+      // been filled in. Fail through expectFn, so the later scans and checks
+      // of a soft-asserted kind still run, and name the file to fix.
+      ctx
+        .expectFn(
+          null,
+          `${ctx.scanLabel}: the baseline file ${filePath} is not valid: ${messageOf(error)} Fill in reason and willBeFixedIn for every entry (seeded files contain TODO placeholders).`,
+        )
+        .toBe("a valid accessibility baseline file");
+      return;
+    }
     return assertBaseline(ctx, existing.violations);
   }
 
@@ -133,15 +163,18 @@ export async function dispatchAssertion(
   // next run validates the committed file before treating entries as waivers.
 }
 
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
 /**
- * Assert violations against a baseline allowlist (in-code or on-disk).
+ * Assert violations against a baseline allowlist (in-code or on-disk),
+ * already validated.
  */
 function assertBaseline(
   ctx: ScanContext,
   baseline: AccessibilityBaseline,
   sharedBaselineMatches?: Set<number>,
 ) {
-  validateAccessibilityBaseline(baseline);
   const { testInfo, results, scanLabel, expectFn } = ctx;
   const allViolations = extractNormalizedViolations(results);
   const matchedBaselineIndices = new Set<number>();
@@ -178,7 +211,7 @@ function assertBaseline(
   if (!sharedBaselineMatches || ctx.scan === "wcag") {
     const matches = sharedBaselineMatches ?? matchedBaselineIndices;
     baseline.forEach((entry, idx) => {
-      if (!matches.has(idx)) {
+      if (!matches.has(idx) && !ctx.notRun?.has(entry.rule)) {
         testInfo.annotations.push({
           type: "Stale a11y baseline entry",
           description: `${entry.rule} on ${entry.targets.join(", ")} — no longer detected`,
