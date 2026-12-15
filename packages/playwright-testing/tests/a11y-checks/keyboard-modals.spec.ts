@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { collectKeyboardTrapFindings } from "@lullabot/playwright-testing";
+// Internal walk (not public API), as in keyboard-walk.spec.ts.
+import { walkFocus } from "../../lib/internal/keyboard-walk.js";
 import { load } from "./fixtures";
 
 /** Findings and warnings for the page as it stands. */
@@ -76,6 +78,28 @@ test("native modal dialog closed by Escape: no finding", async ({ page }) => {
   expect(await activeTag(page)).toBe("BODY");
 });
 
+test("a native modal dialog is walked with the key that reaches links, even on the first walk", async ({
+  page,
+}) => {
+  // Each test has a new browser context, so the Tab key probe runs here
+  // with the modal open. It must go inside the modal: outside it is inert,
+  // so a probe there fails and WebKit falls back to plain Tab, which skips
+  // links.
+  await load(
+    page,
+    pageAround(`<dialog id="native"><a href="/terms" id="terms">Terms</a><button id="ok">OK</button></dialog>
+      <script>document.getElementById("native").showModal();</script>`),
+  );
+  const dialog = await page.evaluateHandle(() =>
+    document.getElementById("native"),
+  );
+
+  const walk = await walkFocus(page, "forward", { container: dialog });
+
+  expect(walk.stops.map((s) => s.selector)).toEqual(["#terms", "#ok"]);
+  await dialog.dispose();
+});
+
 test("aria-modal dialog that ignores Escape: one warning, no finding", async ({
   page,
 }) => {
@@ -90,7 +114,7 @@ test("aria-modal dialog that ignores Escape: one warning, no finding", async ({
   expect(findings).toEqual([]);
   expect(warnings).toEqual([
     expect.stringMatching(
-      /^the open modal dialog #terms does not close on Escape, .*No finding was reported\.$/,
+      /^the open modal dialog #terms does not close on Escape, .*This is a warning and does not fail the test\.$/,
     ),
   ]);
   expect(await activeTag(page)).toBe("BODY");

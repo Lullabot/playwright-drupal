@@ -25,6 +25,29 @@ export type WalkVerdict =
 const MIN_TRAP_PRESSES = 5;
 
 /**
+ * True once a walk's trail shows enough to stop: the presses since focus
+ * last reached a new element are at least `2 * MIN_TRAP_PRESSES` and at
+ * least half the trail. The second half of such a trail only revisits
+ * elements from the first, so `analyzeWalk()` calls it a trap and pressing
+ * on to the end of the budget would show nothing more. A normal walk reaches
+ * a new element with every press, so it never settles.
+ */
+export function trailSettled(trail: readonly number[]): boolean {
+  const seen = new Set<number>();
+  let lastNew = -1;
+  trail.forEach((id, i) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      lastNew = i;
+    }
+  });
+  const sinceNew = trail.length - 1 - lastNew;
+  return (
+    sinceNew >= 2 * MIN_TRAP_PRESSES && sinceNew >= Math.ceil(trail.length / 2)
+  );
+}
+
+/**
  * Decide what a walk shows (see `WalkVerdict`).
  *
  * A trap needs evidence: split the per-press trail in two halves; in a trap
@@ -32,8 +55,11 @@ const MIN_TRAP_PRESSES = 5;
  * one element, a cycle repeats a few). If the second half still reaches
  * new elements, the page simply has more stops than the budget allowed
  * (for example scroll containers or shadow DOM controls the count missed),
- * which is inconclusive, not a trap. So is focus held by an iframe: keys
- * pressed inside it move focus within the frame, which the page cannot see.
+ * which is inconclusive, not a trap. So is focus held by a frame (iframe,
+ * object or embed): keys pressed inside it move focus within the frame,
+ * which the page cannot see. So is focus pulled straight back into a frame
+ * the walk moved it past (`frame-refocused`): that can be a trap set by a
+ * page script, but the frame cannot be a target, so a person must judge it.
  */
 export function analyzeWalk(
   walk: Pick<FocusWalk, "endReason" | "trail"> & {
@@ -42,6 +68,13 @@ export function analyzeWalk(
 ): WalkVerdict {
   if (walk.endReason === "left-document") return { kind: "complete" };
   if (walk.endReason === "returned-to-start") return { kind: "loop" };
+  if (walk.endReason === "frame-refocused") {
+    return {
+      kind: "inconclusive",
+      reason:
+        "focus went straight back into a frame each time it was moved past it, which can be a keyboard trap set by a page script; check it by hand",
+    };
+  }
 
   const half = Math.floor(walk.trail.length / 2);
   const head = new Set(walk.trail.slice(0, half));
@@ -66,7 +99,8 @@ export function analyzeWalk(
   if (ids.some((id) => iframes.has(id))) {
     return {
       kind: "inconclusive",
-      reason: "focus stayed inside an iframe, which this check does not walk",
+      reason:
+        "focus stayed inside a frame (iframe, object or embed), which this check does not walk",
     };
   }
   return { kind: "trap", ids };
@@ -104,5 +138,5 @@ export function loopDescription(
  * finding: the dialog may have another way out, such as a close button.
  */
 export function escapeWarning(kind: string, selector: string): string {
-  return `the ${kind} ${selector} does not close on Escape, and Escape does not move focus out of it. Escape is the expected way to close a dialog (WAI-ARIA dialog pattern); check that keyboard users have another way out, such as a close button. No finding was reported.`;
+  return `the ${kind} ${selector} does not close on Escape, and Escape does not move focus out of it. Escape is the expected way to close a dialog (WAI-ARIA dialog pattern); check that keyboard users have another way out, such as a close button. This is a warning and does not fail the test.`;
 }

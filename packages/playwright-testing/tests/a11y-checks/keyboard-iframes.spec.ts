@@ -107,7 +107,9 @@ test("an iframe that keeps focus: one warning, no finding, and the walk continue
         ? ["#before", "#widget", "#after"]
         : ["#after", "#widget", "#before"],
     );
-    expect(walk.stuckIframes).toEqual([{ selector: "#widget", src: "srcdoc" }]);
+    expect(walk.stuckIframes).toEqual([
+      { selector: "#widget", src: "srcdoc", kind: "iframe" },
+    ]);
   }
 });
 
@@ -153,7 +155,7 @@ test("a hidden iframe does not slow the walk, and one shown during the walk is s
     "#after",
   ]);
   expect(batched.stuckIframes).toEqual([
-    { selector: "#widget", src: "srcdoc" },
+    { selector: "#widget", src: "srcdoc", kind: "iframe" },
   ]);
 
   await page.evaluate(() => {
@@ -212,3 +214,89 @@ test("cross-origin iframes: links pass, a trap warns", async ({ page }) => {
     ),
   ]);
 });
+
+// A page script that puts focus straight back into an iframe whenever it
+// leaves: moving focus past the iframe can never get anywhere, so the walk
+// must stop rather than run until the test times out.
+const refocusing = `<script>
+  const frame = document.getElementById("widget");
+  document.addEventListener("focusin", (e) => { if (e.target !== frame) frame.focus(); });
+</script>`;
+
+test("a script that pulls focus back into an iframe: warnings, no finding, no hang", async ({
+  page,
+}) => {
+  await loadWithFrames(
+    page,
+    around(
+      `<iframe title="Widget" id="widget" srcdoc="${srcdoc(trapping)}"></iframe>`,
+    ) + refocusing,
+  );
+
+  const { findings, warnings } = await inspect(page);
+
+  expect(findings).toEqual([]);
+  expect(warnings).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^focus stayed inside the iframe #widget/),
+      expect.stringMatching(
+        /^the Tab walk could not be judged \(focus went straight back into the iframe #widget \(src: srcdoc\) each time it was moved past it/,
+      ),
+    ]),
+  );
+});
+
+test("a script that pulls focus back into an excluded iframe: a warning, no hang", async ({
+  page,
+}) => {
+  await loadWithFrames(
+    page,
+    around(
+      // A text field: WebKit's plain Tab (used when the page script stops
+      // the Option+Tab probe from taking focus) reaches it, a link it skips.
+      `<iframe title="Widget" id="widget" class="embed" srcdoc="${srcdoc('<input aria-label="Name">')}"></iframe>`,
+    ) + refocusing,
+  );
+
+  const { findings, warnings } = await inspect(page, {
+    keyboardTrapIframeExclude: [".embed"],
+  });
+
+  expect(findings).toEqual([]);
+  expect(warnings).toContainEqual(
+    expect.stringMatching(/focus went straight back into the iframe #widget/),
+  );
+});
+
+/** An `<object>` or `<embed>` with `n` links of HTML content. */
+const embedded = (tag: "object" | "embed", n: number) => {
+  const url = `data:text/html,${encodeURIComponent(links(n))}`;
+  return tag === "object"
+    ? `<object id="doc" type="text/html" data="${url}" width="300" height="100"></object>`
+    : `<embed id="doc" type="text/html" src="${url}" width="300" height="100">`;
+};
+
+for (const tag of ["object", "embed"] as const) {
+  test(`an <${tag}> whose content takes more than 50 Tab presses: one warning, not a trap`, async ({
+    page,
+  }) => {
+    await load(page, around(embedded(tag, 60)));
+    // Wait for the embedded document: focus can only enter it once loaded.
+    await page.waitForTimeout(500);
+
+    const { findings, warnings } = await inspect(page);
+
+    // Before <object> and <embed> were handled as frames, focus held inside
+    // one for this long was reported as a keyboard-trap.
+    expect(findings).toEqual([]);
+    expect(warnings.every((w) => w.includes(`the ${tag} #doc`))).toBe(true);
+  });
+
+  test(`an <${tag}> with a few links: no finding, no warning`, async ({
+    page,
+  }) => {
+    await load(page, around(embedded(tag, 3)));
+    await page.waitForTimeout(500);
+    expect(await inspect(page)).toEqual({ findings: [], warnings: [] });
+  });
+}
