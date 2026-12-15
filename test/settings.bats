@@ -16,6 +16,7 @@ child_site_setting() {
   php -r '
     define("DRUPAL_TEST_IN_CHILD_SITE", TRUE);
     function drupal_valid_test_ua() { return getenv("TEST_ID"); }
+    $app_root = "/nonexistent";
     $settings = [];
     $databases = [];
     include getenv("SETTINGS_FILE");
@@ -85,8 +86,9 @@ keep_caches_setting() {
   [ "$output" = '["APP\/sites\/example.com\/services.yml","modules\/contrib\/redis\/redis.services.yml"]' ]
 }
 
-@test "child site: an empty keep-caches marker means sites/default" {
-  MARKER= run keep_caches_setting container_yamls
+@test "child site: a trailing slash in the keep-caches marker is ignored" {
+  # A doubled slash would change the cached container's key.
+  MARKER=sites/example.com/ run keep_caches_setting container_yamls
   [ "$status" -eq 0 ]
-  [ "$output" = '["APP\/sites\/default\/services.yml","modules\/contrib\/redis\/redis.services.yml"]' ]
+  [ "$output" = '["APP\/sites\/example.com\/services.yml","modules\/contrib\/redis\/redis.services.yml"]' ]
 }

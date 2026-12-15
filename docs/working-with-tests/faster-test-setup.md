@@ -28,7 +28,7 @@ With `PLAYWRIGHT_KEEP_CACHES=1`, `playwright:prepare`:
 The test site also:
 
 - Shares CSS and JS aggregates with every other test site, in `sites/simpletest/assets`. Aggregates are named by a hash of their contents, so the first test to build one saves the rest the work. `playwright:install` deletes them.
-- Reuses the service container cached in the base database. Drupal keys the cached container by the `container_yamls` setting, so this works when `PLAYWRIGHT_SITE_PATH` names the site the base was installed from (`sites/default` unless you set it).
+- Reuses the service container cached in the base database. Drupal keys the cached container by the `container_yamls` setting, so this works when `PLAYWRIGHT_SITE_PATH` names the site the base was installed from (`sites/default` unless you set it). It also means the test site loads the base site's `services.yml`, not its own copy, so a `playwright:prepare:hook` that edits the test site's `services.yml` has no effect.
 
 ## Reinstall after changing code
 

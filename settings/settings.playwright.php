@@ -79,7 +79,7 @@ if (defined('DRUPAL_TEST_IN_CHILD_SITE') && DRUPAL_TEST_IN_CHILD_SITE) {
     // playwright:prepare writes this marker with PLAYWRIGHT_KEEP_CACHES=1,
     // when the test site keeps the warm caches copied with the base database.
     // It holds the site path the base site was installed from.
-    $keep_caches_marker = ($app_root ?? '') . '/sites/simpletest/' . $numeric . '/.playwright-keep-caches';
+    $keep_caches_marker = $app_root . '/sites/simpletest/' . $numeric . '/.playwright-keep-caches';
     if (is_file($keep_caches_marker)) {
       // Share CSS and JS aggregates between test sites. They are named by a
       // hash of their contents, so the first test to build one saves the
@@ -91,7 +91,7 @@ if (defined('DRUPAL_TEST_IN_CHILD_SITE') && DRUPAL_TEST_IN_CHILD_SITE) {
       // every test site, so no test site could reuse the container cached in
       // the base database. Each test site's copy of these files is identical
       // to the base site's, so point at the base site's.
-      $base_site_path = trim((string) file_get_contents($keep_caches_marker)) ?: 'sites/default';
+      $base_site_path = rtrim(trim(file_get_contents($keep_caches_marker)), '/');
       foreach ($settings['container_yamls'] ?? [] as $delta => $yaml) {
         $settings['container_yamls'][$delta] = str_replace(
           'sites/simpletest/' . $numeric . '/',
