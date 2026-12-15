@@ -169,6 +169,7 @@ Unmatched violations fail the test with the rule, impact, help URL, affected
 targets, and a baseline entry you can paste into `.a11y-baseline.json`:
 
 ![Playwright error output showing violation details, help URL, and a ready-to-paste baseline entry](../images/a11y-report-baseline-errors.webp)
+
 The Drupal package re-exports `defineAccessibilityBaseline` and the associated
 types, so existing code does not need to change.
 

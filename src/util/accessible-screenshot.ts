@@ -46,7 +46,8 @@ export async function checkAccessibility(
 }
 
 /**
- * Run the generic accessible names check with Drupal defaults applied.
+ * Re-export of the generic accessible names check for a single Drupal import
+ * location.
  *
  * There are no Drupal-specific defaults for this check: the Drupal default
  * exclusions target the axe best-practice and WCAG scans only, and
@@ -63,8 +64,8 @@ export async function checkAccessibleNames(
 }
 
 /**
- * Run the generic hover and focus state contrast check with Drupal defaults
- * applied.
+ * Re-export of the generic hover and focus state contrast check for a single
+ * Drupal import location.
  *
  * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
  * for this check; the wrapper gives Drupal consumers one import location
@@ -79,7 +80,8 @@ export async function checkFocusStateContrast(
 }
 
 /**
- * Run the generic keyboard trap check with Drupal defaults applied.
+ * Re-export of the generic keyboard trap check for a single Drupal import
+ * location.
  *
  * As with `checkAccessibleNames()`, there are no Drupal-specific defaults
  * for this check; the wrapper gives Drupal consumers one import location

@@ -48,7 +48,7 @@ The most useful `AccessibilityOptions` are:
 | `exclude` | `[]` | Exclude selectors from both scans and the additional checks. |
 | `bestPracticeExclude` | `[]` | Exclude selectors only from the best-practice scan. |
 | `wcagExclude` | `[]` | Exclude selectors only from the WCAG scan. |
-| `bestPracticeMode` | `soft` | Use `off` to skip the best-practice scan. |
+| `bestPracticeMode` | `soft` | Use `off` to skip the best-practice scan. `hard` now behaves like `soft`. |
 | `rules` | none | Enable or disable individual axe rules. |
 | `baseline` | none | Supply an in-code allowlist instead of an on-disk baseline. |
 | `screenshotViolations` | `true` | Attach a highlighted screenshot when WCAG violations exist. |
@@ -95,6 +95,10 @@ have Playwright's own collision limitations. Anonymous argument generation
 mirrors Playwright's naming algorithm because no public API generates an
 arbitrary counter; runner regression tests guard against upstream changes.
 
+A committed file whose entries still say `TODO`, or that is otherwise not
+valid, fails that scan or check with a message naming the file. The other
+scans and checks still run.
+
 Entries that match current violations are reported as baselined annotations.
 New violations fail the assertion with a copy-pasteable entry, while entries
 that no longer match are reported as stale so they can be removed.
@@ -113,7 +117,11 @@ generated from test data. An explicit baseline takes precedence over a JSON
 file.
 
 For an in-code baseline, an entry is reported as stale once per check only
-when none of the enabled scans matches it.
+when none of the enabled scans matches it. Entries for a check that is turned
+off, such as `keyboard-trap` with `keyboardTraps: false`, or for a
+best-practice rule with `bestPracticeMode: 'off'`, are not reported as stale.
+An in-code baseline that is not valid, for example one with an empty
+`reason`, throws before any scan runs.
 
 ```typescript
 import { test } from '@playwright/test';
@@ -179,7 +187,11 @@ list item, or table cell, or the heading before it. Several "Read case study"
 links that each follow a heading naming the project pass Level A. Deciding
 whether the context is enough needs a person, so review each warning.
 
-Links are compared by the full URL they resolve to. A relative link and an
+Links are compared by the full URL they resolve to. A trailing slash, an
+empty `?` and an empty `#` are ignored, so `/about`, `/about/` and `/about?`
+match, but query strings count: `/search?q=a` and `/search?q=b` are different
+destinations. A link to `#top` always means the current page, even when a
+`<base>` element sets another base URL. A relative link and an
 absolute link to the same page on the same host match, but a link hard-coded
 to the production domain does not match a relative link when the tests run
 against another host, such as a local site. Expect a warning for those links,
@@ -212,7 +224,8 @@ The check covers `a[href]`, `button`, `input`, `select`, `textarea`,
 hidden inputs, elements hidden from assistive technology, and elements inside
 `exclude` selectors are skipped. Focus styles written with `:focus-visible`
 are checked as well as `:focus`, and CSS transitions are finished before
-measuring. Afterwards nothing is hovered or focused and the scroll position is
+measuring. Afterwards nothing is hovered or focused, and the scroll position
+of the page and of any scrolling container moved to reach an element is
 restored.
 
 `checkAccessibility()` runs the check by default. Set `focusStates: false` to
@@ -259,6 +272,8 @@ check then cannot tell which elements share hover and focus rules. Use
   based on its URL for example, can be missed.
 - An element covered by another element at its centre is not hovered, because
   real pointer input cannot reach it.
+- Elements inside shadow roots are not checked. Custom elements and other
+  shadow hosts are checked one at a time rather than grouped.
 - Projects that emulate a phone, such as `devices['iPhone 13']`, do not match
   `@media (hover: hover)`, so hover styles inside that media query are not
   checked there.
@@ -281,7 +296,9 @@ with Shift+Tab, recording each element that receives focus. It reports:
 Every trap and loop is confirmed by a second walk before it is reported. When
 the check cannot reach a verdict, for example because focus was still reaching
 new elements when the press budget ran out, it adds an `Accessibility warning`
-annotation instead of failing.
+annotation instead of failing. The budget is about two presses per focusable
+element, plus room for iframes; a walk that keeps cycling through the same
+elements stops early.
 
 These patterns pass, because keyboard users can still leave them:
 
@@ -377,11 +394,14 @@ one on top.
 ### Iframes
 
 The check cannot see inside iframes, cross-origin ones least of all, so each
-iframe counts as one stop and is never reported. If focus is still inside an
-iframe after 50 more Tab presses, the check moves focus past it and adds an
-`Accessibility warning` annotation naming the iframe's selector and `src`. An
-embed that legitimately needs more than 50 presses, such as a long form, gets
-this warning too. To skip an iframe, pass its selector:
+iframe counts as one stop and is never reported. The same applies to `<frame>`,
+`<object>` and `<embed>` elements. If focus is still inside one after 50 more
+Tab presses, the check moves focus past it and adds an `Accessibility warning`
+annotation naming its selector and `src`. An embed that legitimately needs
+more than 50 presses, such as a long form, gets this warning too. If a page
+script puts focus straight back into the iframe each time it is moved past,
+which can be a keyboard trap, the check cannot reach a verdict and adds a
+warning asking you to check it by hand. To skip an iframe, pass its selector:
 
 ```typescript
 await checkAccessibility(page, testInfo, {
@@ -490,5 +510,16 @@ Also note:
   first; see [Testing a dialog](#testing-a-dialog).
 - Iframes whose content keeps focus produce an `Accessibility warning`
   annotation, never a failure; see [Iframes](#iframes).
+- If one of the new checks cannot run, for example because a page script
+  throws while it moves focus, the test fails softly with a message naming
+  the check, and the remaining checks still run.
+- A committed on-disk baseline file that is not valid, such as a seed still
+  containing `TODO`, now fails the scan with a message naming the file instead
+  of throwing.
+- The exported `ScanKind` type now also includes `'focus-states'` and
+  `'keyboard'`. Code that switches over every `ScanKind` value needs cases for
+  them.
+- `bestPracticeMode: 'hard'` now behaves like `'soft'`, so the remaining
+  checks still run when the best-practice scan fails.
 - The hard WCAG assertion now runs after the new checks, so their soft
   failures are reported alongside a WCAG failure instead of being skipped.
