@@ -169,13 +169,36 @@ visualPages.describe();
 
 The default test function navigates to each configured path, captures a
 full-page screenshot, and runs accessibility checks. `pathPrefix`,
-`representativeUrl`, `mockClass`, `mask`, `maskColor`, `a11yBaseline`,
-`interactionStates`, and `pseudoStates` can be assigned at appropriate config,
-group, or case levels. Arrays such as masks and states merge from broad to
-specific scopes; the most specific mask color wins. Masked elements are covered
-with an overlay box, pink `#FF00FF` by default:
+`representativeUrl`, `mockClass`, `mask`, `maskColor`, `timeout`,
+`a11yBaseline`, `interactionStates`, and `pseudoStates` can be assigned at
+appropriate config, group, or case levels. Arrays such as masks and states merge
+from broad to specific scopes; the most specific mask color and timeout win.
+Masked elements are covered with an overlay box, pink `#FF00FF` by default:
 
 ![Rendered Umami home page with a bright pink #FF00FF mask overlay box covering the site branding element](../images/visual-diff-mask-overlay.webp)
+
+### Tall pages
+
+`toHaveScreenshot()` passes only after two captures in a row match, and it keeps
+trying until its timeout runs out. A very tall full-page capture can take
+several seconds, so on a busy CI runner it may never get two matching captures
+within the default 10 seconds. Give those cases a longer `timeout`, in
+milliseconds:
+
+```typescript
+{
+  name: 'Annual report',
+  path: '/annual-report',
+  timeout: 30_000,
+}
+```
+
+Values under 10 seconds are raised to 10 seconds. When the timeout is longer,
+the generated test's own timeout is extended by the difference, so a 30-second
+screenshot timeout adds 20 seconds to the test. A test with no timeout (`0`)
+is left alone. Calls to `takeAccessibleScreenshot()` accept the same `timeout`
+option, but don't change the test's timeout: use `test.setTimeout()` when you
+raise it there.
 
 ## Mock changing embeds
 
