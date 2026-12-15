@@ -146,3 +146,25 @@ EOF
   [ "$status" -ne 0 ]
   [ ! -f "$PROJECT/web/sites/simpletest/123/settings.php" ]
 }
+
+@test "prepare: prints the user agent for the test fixture to read" {
+  make_site web/sites/default
+
+  run prepare
+  [ "$status" -eq 0 ]
+  # No bin/playwright-ua next to the copied taskfile, so this is the Drush
+  # fallback, with colons escaped.
+  [[ "$output" == *"PLAYWRIGHT_UA=simpletest%3Aua%3Atest"* ]]
+}
+
+@test "prepare: generates the user agent with bin/playwright-ua when it is found" {
+  make_site web/sites/default
+  mkdir -p "$PROJECT/bin"
+  printf '<?php echo "script-ua-" . $argv[1] . "-" . $argv[2];\n' >"$PROJECT/bin/playwright-ua"
+  # Drush must not be used.
+  printf '#!/bin/sh\nexit 1\n' >"$STUBS/drush"
+
+  run prepare
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PLAYWRIGHT_UA=script-ua-web-123"* ]]
+}
