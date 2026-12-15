@@ -478,6 +478,49 @@ describe("takeAccessibleScreenshot hover handling", () => {
     expect(mockToHaveScreenshot).toHaveBeenLastCalledWith({ timeout: 10000 });
   });
 
+  it("passes a screenshot name to toHaveScreenshot() before the options", async () => {
+    await takeAccessibleScreenshot({} as any, makeTestInfo() as any, {
+      name: "home-desktop.png",
+      fullPage: true,
+    });
+    expect(mockToHaveScreenshot).toHaveBeenLastCalledWith("home-desktop.png", {
+      fullPage: true,
+      timeout: 10000,
+    });
+
+    await takeAccessibleScreenshot({} as any, makeTestInfo() as any, {
+      name: ["home", "mobile.png"],
+    });
+    expect(mockToHaveScreenshot).toHaveBeenLastCalledWith(
+      ["home", "mobile.png"],
+      { timeout: 10000 },
+    );
+  });
+
+  it("runs beforeScreenshot after the readiness waits and before the capture", async () => {
+    const page = {} as any;
+    const beforeScreenshot = vi.fn();
+
+    await takeAccessibleScreenshot(page, makeTestInfo() as any, {
+      beforeScreenshot,
+    });
+
+    expect(beforeScreenshot).toHaveBeenCalledExactlyOnceWith(page);
+    const order = beforeScreenshot.mock.invocationCallOrder[0];
+    for (const wait of [
+      mockWaitForFrames,
+      mockWaitForAllImages,
+      mockWaitForFonts,
+      mockWaitForVideos,
+    ]) {
+      expect(wait.mock.invocationCallOrder[0]).toBeLessThan(order);
+    }
+    expect(order).toBeLessThan(
+      mockToHaveScreenshot.mock.invocationCallOrder[0],
+    );
+    expect(mockToHaveScreenshot).toHaveBeenCalledWith({ timeout: 10000 });
+  });
+
   it("does not infer screenshot thresholds from project names", async () => {
     const testInfo = makeTestInfo();
     testInfo.project.name = "desktop safari";

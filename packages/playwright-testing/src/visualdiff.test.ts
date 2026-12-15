@@ -593,6 +593,49 @@ describe("VisualDiffTestCases.describe skip semantics", () => {
     );
     expect(mockTest).toHaveBeenCalledWith("Test: /test", expect.any(Function));
   });
+
+  it("registers groups, cases, and skips with a given test type", () => {
+    const customDescribe = vi.fn((_name: string, callback: () => void) =>
+      callback(),
+    );
+    const customSkip = vi.fn();
+    const customTest = Object.assign(vi.fn(), {
+      describe: customDescribe,
+      skip: customSkip,
+    });
+    const config = makeConfig({
+      groups: [
+        makeGroup({
+          name: "Active group",
+          testCases: [
+            makeTestCase(),
+            makeTestCase({
+              name: "Skipped case",
+              skip: { reason: "Flaky", willBeFixedIn: "PROJ-13" },
+            }),
+          ],
+        }),
+      ],
+    });
+
+    defineVisualDiffConfig(config, undefined, customTest as any).describe();
+
+    expect(customDescribe).toHaveBeenCalledWith(
+      "Active group",
+      expect.any(Function),
+    );
+    expect(customTest).toHaveBeenCalledWith(
+      "Test: /test",
+      expect.any(Function),
+    );
+    expect(customSkip).toHaveBeenCalledWith(
+      "Skipped case: Flaky <PROJ-13>",
+      expect.any(Function),
+    );
+    expect(mockTest).not.toHaveBeenCalled();
+    expect(mockDescribe).not.toHaveBeenCalled();
+    expect(mockSkip).not.toHaveBeenCalled();
+  });
 });
 
 describe("defaultTestFunction interaction-state handling", () => {

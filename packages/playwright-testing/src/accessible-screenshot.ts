@@ -50,6 +50,25 @@ export interface ScreenshotStabilizationOptions {
 
 export interface ScreenshotOptions {
   /**
+   * The screenshot's file name, passed to toHaveScreenshot() as its first
+   * argument. An array of strings is a path of subdirectories.
+   *
+   * Without a name, Playwright numbers screenshots per test. That counter is
+   * shared with the toMatchSnapshot() calls the accessibility scan makes in
+   * snapshot mode (for example under `--update-snapshots`), so a test that
+   * takes more than one screenshot can get different names from run to run.
+   */
+  name?: string | ReadonlyArray<string>;
+
+  /**
+   * Project code to run after the readiness waits (frames, images, fonts and
+   * videos) and before scrolling to `scrollLocator`, applying interaction
+   * states, and capturing. Use it for settling only the project knows about,
+   * such as re-measuring a widget that sized itself before web fonts loaded.
+   */
+  beforeScreenshot?: (page: Page) => Promise<void>;
+
+  /**
    * When set to `"disabled"`, stops CSS animations, CSS transitions and Web Animations. Animations get different
    * treatment depending on their duration:
    * - finite animations are fast-forwarded to completion, so they'll fire `transitionend` event.
@@ -653,6 +672,8 @@ export async function takeAccessibleScreenshot(
     blur: _blur,
     clearHover: _clearHover,
     interactionStates: _interactionStates,
+    name,
+    beforeScreenshot,
     stabilization,
     ...nativeScreenshotOptions
   } = screenshotOptions;
@@ -686,6 +707,10 @@ export async function takeAccessibleScreenshot(
     // possible when the capture happens. It restores the scroll position it
     // found, so it does not disturb where the waits above leave the page.
     await waitForVideos(page, stabilization?.videos);
+
+    if (beforeScreenshot) {
+      await beforeScreenshot(page);
+    }
 
     if (scrollLocator) {
       await scrollLocator.scrollIntoViewIfNeeded();
@@ -766,9 +791,13 @@ export async function takeAccessibleScreenshot(
       playwrightScreenshotOptions.clip = clip;
     }
     // Soft failure here so we can get accessibility violations too.
-    await expect
-      .soft(locatorToScreenshot)
-      .toHaveScreenshot(playwrightScreenshotOptions);
+    const screenshotAssertion = expect.soft(locatorToScreenshot);
+    await (name === undefined
+      ? screenshotAssertion.toHaveScreenshot(playwrightScreenshotOptions)
+      : screenshotAssertion.toHaveScreenshot(
+          name,
+          playwrightScreenshotOptions,
+        ));
 
     // Settling a video pauses it, clears `autoplay` and rewinds it. That is only
     // wanted for the duration of the capture: a test that screenshots a page and

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as generic from "@lullabot/playwright-testing";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -8,6 +8,7 @@ import { blurActiveElement } from "./util/focus";
 import { suppressWebKitAutofocus } from "./testcase/webkit-autofocus";
 import { defineAccessibilityBaseline } from "./util/accessibility-baseline";
 import { YoutubeMock } from "./util/mock/youtube";
+import { defineVisualDiffConfig } from "./testcase/visualdiff";
 import {
   FAILURE_MARKER_PREFIX,
   FLAKE_MARKER_PREFIX,
@@ -23,6 +24,27 @@ describe("legacy package compatibility", () => {
       generic.defineAccessibilityBaseline,
     );
     expect(YoutubeMock).toBe(generic.YoutubeMock);
+  });
+
+  it("registers Drupal visual diff tests with a given test type", () => {
+    const customTest = Object.assign(vi.fn(), {
+      describe: vi.fn((_name: string, callback: () => void) => callback()),
+      skip: vi.fn(),
+    });
+
+    defineVisualDiffConfig(
+      {
+        name: "Config",
+        groups: [{ name: "Group", testCases: [{ name: "Home", path: "/" }] }],
+      },
+      customTest as any,
+    ).describe();
+
+    expect(customTest.describe).toHaveBeenCalledWith(
+      "Group",
+      expect.any(Function),
+    );
+    expect(customTest).toHaveBeenCalledWith("Home: /", expect.any(Function));
   });
 
   it("keeps Drupal-branded failure markers", () => {
