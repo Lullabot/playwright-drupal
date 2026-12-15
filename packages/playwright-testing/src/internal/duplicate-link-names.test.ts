@@ -2,11 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   findDuplicateLinkNames,
   normalizeLinkName,
+  normalizeLinkUrl,
 } from "./duplicate-link-names.js";
 
 describe("normalizeLinkName", () => {
   it("trims, collapses whitespace and lower-cases", () => {
     expect(normalizeLinkName("  Read\n\t  MORE  ")).toBe("read more");
+  });
+});
+
+describe("normalizeLinkUrl", () => {
+  it.each([
+    ["https://x.test/about/", "https://x.test/about"],
+    ["https://x.test/about?", "https://x.test/about"],
+    ["https://x.test/about#", "https://x.test/about"],
+    ["https://x.test/about/?#", "https://x.test/about"],
+    ["https://x.test/", "https://x.test/"],
+    ["https://x.test/search?q=a#", "https://x.test/search?q=a"],
+    ["not a url", "not a url"],
+  ])("normalizes %s to %s", (url, expected) => {
+    expect(normalizeLinkUrl(url)).toBe(expected);
   });
 });
 
@@ -52,6 +67,32 @@ describe("findDuplicateLinkNames", () => {
     );
     expect(findings).toHaveLength(1);
     expect(findings[0].targets).toEqual(["#a", "#b"]);
+  });
+
+  it("treats spellings of the same address as one destination", () => {
+    expect(
+      findDuplicateLinkNames(
+        [
+          { selector: "#a", name: "About", href: "https://x.test/about" },
+          { selector: "#b", name: "About", href: "https://x.test/about/" },
+          { selector: "#c", name: "About", href: "https://x.test/about?#" },
+          { selector: "#d", name: "Home", href: "https://x.test/page/#top" },
+          { selector: "#e", name: "Home", href: "https://x.test/page" },
+        ],
+        "https://x.test/page/",
+      ),
+    ).toEqual([]);
+  });
+
+  it("treats different query strings as different destinations", () => {
+    const findings = findDuplicateLinkNames(
+      [
+        { selector: "#a", name: "Results", href: "https://x.test/s?q=a" },
+        { selector: "#b", name: "Results", href: "https://x.test/s?q=b" },
+      ],
+      "https://x.test/",
+    );
+    expect(findings).toHaveLength(1);
   });
 
   it("ignores links with an empty name", () => {
