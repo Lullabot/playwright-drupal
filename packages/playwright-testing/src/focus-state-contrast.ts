@@ -662,27 +662,35 @@ async function prepare(
         r.left >= 0 &&
         r.bottom <= window.innerHeight &&
         r.right <= window.innerWidth;
-      let rect = Array.from(el.getClientRects()).find(
-        (r) => r.width > 0 && r.height > 0,
-      );
-      if (!rect) return null;
-      if (!inView(rect)) {
-        saveScroll(el);
-        el.scrollIntoView({
-          block: "center",
-          inline: "center",
-          behavior: "instant",
-        });
-        rect = Array.from(el.getClientRects()).find(
+      const box = () =>
+        Array.from(el.getClientRects()).find(
           (r) => r.width > 0 && r.height > 0,
         );
-        if (!rect) return null;
+      // The centre of `rect` if the element is on top there, so real hover
+      // reaches it; otherwise null.
+      const centreOnTop = (rect: DOMRect) => {
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return hit && el.contains(hit) ? { x, y } : null;
+      };
+      const rect = box();
+      if (!rect) return null;
+      // Inside the window is not enough: a scroll container can have
+      // clipped the element out of sight. Scroll it into view whenever the
+      // pointer would not land on it, then look again.
+      if (inView(rect)) {
+        const point = centreOnTop(rect);
+        if (point) return point;
       }
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      const hit = document.elementFromPoint(x, y);
-      // Real hover only reaches the element if it is on top at that point.
-      return hit && el.contains(hit) ? { x, y } : null;
+      saveScroll(el);
+      el.scrollIntoView({
+        block: "center",
+        inline: "center",
+        behavior: "instant",
+      });
+      const scrolled = box();
+      return scrolled ? centreOnTop(scrolled) : null;
     };
 
     return {
