@@ -198,6 +198,33 @@ test("restores the scroll position of inner scroll containers", async ({
   );
 });
 
+test("hovers an element a scroll container has clipped out of sight", async ({
+  page,
+}) => {
+  // The link is inside the window but scrolled above the container's
+  // visible area, so only scrolling the container brings it under the
+  // pointer.
+  await load(
+    page,
+    `${styles}<div style="height: 400px"></div>
+     <div id="scroller" style="height: 100px; overflow: auto">
+       <div style="height: 50px"></div>
+       <a id="hover-link" href="/a">Clipped</a>
+       <div style="height: 1000px"></div>
+     </div>`,
+  );
+  await page.locator("#scroller").evaluate((el) => (el.scrollTop = 200));
+
+  const findings = await collectFocusStateContrastFindings(page);
+
+  expect(rulesAndTargets(findings)).toEqual([
+    ["hover-state-color-contrast", "#hover-link"],
+  ]);
+  expect(await page.locator("#scroller").evaluate((el) => el.scrollTop)).toBe(
+    200,
+  );
+});
+
 test("does not report an excluded descendant of a checked element", async ({
   page,
 }) => {
