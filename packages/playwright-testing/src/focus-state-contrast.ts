@@ -121,6 +121,12 @@ export async function collectFocusStateContrastFindings(
     const units = await handle.evaluate((c) => c.unitCount);
     const violations: StateContrastViolation[] = [];
 
+    // A key press makes the browser treat the focus that follows as
+    // keyboard focus, so `:focus-visible` styles apply. `focus({
+    // focusVisible: true })` alone is ignored by older browsers, such as the
+    // Chromium bundled with Playwright 1.50. Shift changes nothing on the
+    // page by itself.
+    await page.keyboard.press("Shift");
     violations.push(...(await handle.evaluate((c) => c.focusAll())));
     await blurActiveElement(page);
 
