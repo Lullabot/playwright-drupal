@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 // Internal walk (not public API), as in check-findings.spec.ts.
 import { walkFocus, type FocusWalk } from "../../lib/internal/keyboard-walk.js";
+import { analyzeWalk } from "../../lib/internal/keyboard-trap-analysis.js";
 import { load } from "./fixtures";
 
 const selectors = (walk: FocusWalk) => walk.stops.map((s) => s.selector);
@@ -122,7 +123,7 @@ test("a composite widget with a roving tabindex is one stop", async ({
   ]);
 });
 
-test("stops at the budget when a key handler keeps focus in place", async ({
+test("stops early, without using up the budget, when a key handler keeps focus in place", async ({
   page,
 }) => {
   await load(
@@ -142,6 +143,24 @@ test("stops at the budget when a key handler keeps focus in place", async ({
 
   expect(walk.endReason).toBe("budget-exhausted");
   expect(selectors(walk)).toEqual(["#a", "#trap"]);
-  expect(walk.presses).toBe(walk.budget);
+  // The trail settles (see trailSettled()) well before the budget runs out,
+  // and it is still long enough for analyzeWalk() to call it a trap.
+  expect(walk.presses).toBeLessThan(walk.budget);
+  expect(analyzeWalk(walk)).toEqual({
+    kind: "trap",
+    ids: [walk.stops[1].id],
+  });
   await expectNeutral(page, bodyChildren, 0);
+});
+
+test("selectors: false leaves stop selectors out", async ({ page }) => {
+  await load(page, `<a href="/a" id="a">A</a> <button id="b">B</button>`);
+
+  const walk = await walkFocus(page, "forward", { selectors: false });
+
+  expect(walk.endReason).toBe("left-document");
+  expect(walk.stops).toEqual([
+    { id: 0, selector: undefined, isIframe: false, tabbableIndex: 0 },
+    { id: 1, selector: undefined, isIframe: false, tabbableIndex: 1 },
+  ]);
 });

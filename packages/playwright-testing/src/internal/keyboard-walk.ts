@@ -13,6 +13,7 @@
  */
 import type { BrowserContext, JSHandle, Page } from "@playwright/test";
 import { ensureAxe } from "./a11y-check-findings.js";
+import { trailSettled } from "./keyboard-trap-analysis.js";
 
 /** `forward` presses Tab from the document start; `backward` Shift+Tab from its end. */
 export type WalkDirection = "forward" | "backward";
@@ -23,11 +24,33 @@ export type WalkDirection = "forward" | "backward";
  *   leaving the document (for example a script that wraps focus around);
  * - `left-document`: focus moved past the last (first, going backward)
  *   element to the browser, the normal end of a walk;
- * - `budget-exhausted`: neither happened within the press budget, so focus
- *   stalled or cycled somewhere.
+ * - `budget-exhausted`: neither happened within the press budget, or focus
+ *   only went over elements it had already visited for long enough to show
+ *   it stalled or cycled somewhere (see `trailSettled()`);
+ * - `frame-refocused`: the walk moved focus past a frame (see `walkFocus()`)
+ *   and focus went straight back into it, so pressing Tab could not get
+ *   anywhere. `refocusedFrame` names the frame.
  */
 export type WalkEndReason =
-  "returned-to-start" | "left-document" | "budget-exhausted";
+  | "returned-to-start"
+  | "left-document"
+  | "budget-exhausted"
+  | "frame-refocused";
+
+/**
+ * Elements whose content can hold focus where the page cannot see it: an
+ * `<iframe>`, `<frame>`, `<object>` or `<embed>` (a PDF viewer, for example).
+ */
+export type FrameKind = "iframe" | "frame" | "object" | "embed";
+
+/** A frame the walk had to move focus past. */
+export interface WalkFrame {
+  /** axe-core selector of the frame element. */
+  selector: string;
+  /** Its `src` (`data` for `<object>`), `srcdoc`, or `about:blank`. */
+  src: string;
+  kind: FrameKind;
+}
 
 /** One element focus landed on during a walk. */
 export interface FocusStop {
@@ -39,9 +62,15 @@ export interface FocusStop {
    * or `selector` for that.
    */
   id: number;
-  /** axe-core selector of the element (shadow DOM parts joined by spaces). */
-  selector: string;
-  /** The element is an `<iframe>` or `<frame>` (focus is inside it). */
+  /**
+   * axe-core selector of the element (shadow DOM parts joined by spaces).
+   * Undefined when the walk ran with `selectors: false`.
+   */
+  selector?: string;
+  /**
+   * The element is a frame (see `FrameKind`): focus is inside it, where the
+   * page cannot see.
+   */
   isIframe: boolean;
   /**
    * Position of the element among the tabbable candidates (see
@@ -77,11 +106,12 @@ export interface FocusWalk {
    */
   elements?: JSHandle<Element[]>;
   /**
-   * Iframes focus stayed inside for `IFRAME_TAB_CAP` presses, which the walk
-   * then moved past (see `walkFocus()`). `src` is the `src` attribute,
-   * `srcdoc`, or `about:blank`.
+   * Frames focus stayed inside for `IFRAME_TAB_CAP` presses, which the walk
+   * then moved past (see `walkFocus()`).
    */
-  stuckIframes: { selector: string; src: string }[];
+  stuckIframes: WalkFrame[];
+  /** With `endReason` `frame-refocused`: the frame focus went back into. */
+  refocusedFrame?: WalkFrame;
   /** Number of key presses made (can exceed the stops; see batching). */
   presses: number;
   /** Press budget the walk ran with. */
@@ -91,16 +121,27 @@ export interface FocusWalk {
 }
 
 export interface WalkFocusOptions {
-  /** Press budget; defaults to `walkBudget(tabbableCount)`. */
+  /**
+   * Press budget; defaults to `walkBudget()` of the tabbable and rendered
+   * candidate counts.
+   */
   budget?: number;
   /**
    * Presses between reads of the in-page log. 1 reads the focused element
-   * after every press. Pages with a frame Tab can enter are always walked
-   * press by press (see `walkFocus()`).
+   * after every press. By default the first read comes just after the
+   * expected end of the walk and later ones every `FOLLOW_UP_BATCH_SIZE`
+   * presses (see `walkFocus()`).
    */
   batchSize?: number;
   /** Return the visited elements as `FocusWalk.elements`. */
   keepElements?: boolean;
+  /**
+   * Compute `FocusStop.selector` for every stop. Default `true`. The
+   * selectors cost a full axe tree build per walk, so callers that only
+   * need stop ids pass `false`. Frames in `stuckIframes` and
+   * `refocusedFrame` always get selectors.
+   */
+  selectors?: boolean;
   /**
    * Walk only inside this element (an open modal dialog): the sentinel goes
    * at its start (end, going backward), only its candidates count towards
@@ -124,7 +165,10 @@ export const IFRAME_TAB_CAP = 50;
 
 /** Candidate elements for the tabbable count and `tabbableIndex`. */
 export const TABBABLE_SELECTOR =
-  "a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]";
+  "a[href], area[href], button, input, select, textarea, summary, iframe, object, embed, [tabindex], [contenteditable]";
+
+/** Frame elements, by tag name (see `FrameKind`). */
+const FRAME_TAGS = ["IFRAME", "FRAME", "OBJECT", "EMBED"];
 
 /** Log value: focus left the document (moved to the browser). */
 export const LEFT = -1;
@@ -132,19 +176,24 @@ export const LEFT = -1;
 export const SENTINEL = -2;
 
 /**
- * Presses between reads. Each read is one round trip (about as long as a
- * press); after the walk ends, at most this many presses minus one are
- * wasted, so keep it small.
+ * Presses between reads after the first read. Each read is one round trip
+ * (about as long as a press); after the walk ends, at most this many presses
+ * minus one are wasted, so keep it small.
  */
-const DEFAULT_BATCH_SIZE = 32;
+const FOLLOW_UP_BATCH_SIZE = 8;
 
 /**
- * Press budget for a page with `tabbableCount` candidates: every element
- * twice over plus slack, enough for a normal walk (one press per stop plus
- * one to leave) while still terminating on a trap.
+ * Press budget for a page with `tabbableCount` candidates, `renderedCount`
+ * of them rendered when the walk starts: every rendered element twice over,
+ * every hidden one once (it may be shown during the walk), plus slack. That
+ * is enough for a normal walk (one press per stop plus one to leave) while
+ * still terminating on a trap.
  */
-export function walkBudget(tabbableCount: number): number {
-  return 2 * tabbableCount + 10;
+export function walkBudget(
+  tabbableCount: number,
+  renderedCount = tabbableCount,
+): number {
+  return tabbableCount + renderedCount + 10;
 }
 
 /**
@@ -180,20 +229,22 @@ export function classifyWalk(samples: readonly number[]): {
 /** In-page state of one walk (see `prepareWalk()`). */
 interface InPageWalk {
   tabbableCount: number;
-  /** The page (or container) has a child frame Tab can enter. */
-  hasFrames: boolean;
+  /** Tabbable candidates rendered when the walk started. */
+  renderedCount: number;
+  /** Frame elements in the page (or container), rendered or not. */
+  frameCount: number;
   /** Elements seen focused, indexed by id. */
   elements: Element[];
-  /** `sample()`, plus whether that is an iframe and one to skip. */
+  /** `sample()`, plus whether that is a frame and one to skip. */
   frameSample(skip: string[]): FrameSample;
   /**
    * Focus the next (previous, going backward) tabbable element after the
-   * iframe with stop id `id` in document order, and sample it; `LEFT` when
+   * frame with stop id `id` in document order, and sample it; `LEFT` when
    * there is none.
    */
   skipPast(id: number, skip: string[]): FrameSample;
-  /** The iframe's `src`, `srcdoc` or `about:blank`. */
-  frameSrc(id: number): string;
+  /** The frames with these stop ids, described for warnings. */
+  describeFrames(ids: number[]): WalkFrame[];
   /** Current focus as a log value. */
   sample(): number;
   /** Record a log value after every Tab press (on its keyup). */
@@ -201,15 +252,15 @@ interface InPageWalk {
   unlisten(): void;
   /** Take the log values recorded since the last call. */
   drain(): number[];
-  describe(ids: number[]): Omit<FocusStop, "id">[];
+  describe(ids: number[], selectors: boolean): Omit<FocusStop, "id">[];
   /** Remove everything added, blur, restore scroll. Safe to call twice. */
   cleanup(): void;
 }
 
-/** A focus sample with what the walk needs to handle iframes. */
+/** A focus sample with what the walk needs to handle frames. */
 interface FrameSample {
   id: number;
-  /** The focused element is an iframe (focus is inside it). */
+  /** The focused element is a frame (focus is inside it). */
   frame: boolean;
   /** ...and it matches `skipIframes`. */
   skip: boolean;
@@ -229,12 +280,18 @@ const tabKeys = new WeakMap<BrowserContext, "Tab" | "Alt+Tab">();
  * does, use Alt+Tab. Probe presses are stopped from reaching the page's
  * key handlers. Cached per browser context; an inconclusive probe (both
  * fail) falls back to Tab and is not cached.
+ *
+ * With an open modal (`within`), the probe goes inside it: everything
+ * outside a native modal `<dialog>` is inert and cannot take focus.
  */
-async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
+async function resolveTabKey(
+  page: Page,
+  within: JSHandle<Element | null> | undefined,
+): Promise<"Tab" | "Alt+Tab"> {
   const cached = tabKeys.get(page.context());
   if (cached) return cached;
 
-  const probe = await page.evaluateHandle(() => {
+  const probe = await page.evaluateHandle((within) => {
     const container = document.createElement("div");
     container.style.cssText =
       "position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none";
@@ -244,7 +301,7 @@ async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
     link.href = "#";
     link.textContent = "probe";
     container.append(start, link);
-    (document.body ?? document.documentElement).append(container);
+    (within ?? document.body ?? document.documentElement).append(container);
     // Keep the page's own key handlers out of the probe. Not
     // preventDefault(): the browser must still move focus.
     const block = (event: KeyboardEvent) => {
@@ -266,7 +323,7 @@ async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
         container.remove();
       },
     };
-  });
+  }, within ?? null);
 
   try {
     for (const key of ["Tab", "Alt+Tab"] as const) {
@@ -303,39 +360,45 @@ async function resolveTabKey(page: Page): Promise<"Tab" | "Alt+Tab"> {
  * means focus wrapped around the document, which ends the walk as
  * `left-document` like moving to the browser does.
  *
- * Termination. The press budget (`walkBudget()` of the tabbable candidate
- * count unless given) bounds the walk; see `WalkEndReason`.
+ * Termination. The press budget (`walkBudget()` of the tabbable and
+ * rendered candidate counts unless given) bounds the presses that count
+ * (those not inside a frame), and a hard limit of the budget plus
+ * `IFRAME_TAB_CAP` per frame bounds all presses. A walk also ends once its
+ * trail shows focus stalled or cycling (`trailSettled()`), without using up
+ * the budget; see `WalkEndReason`.
  *
  * Speed. A press is one round trip to the browser, and so is reading the
  * focused element; the walk avoids the second. The focused element is
  * recorded in the page on each Tab keyup (the browser has moved focus by
- * then), and the log is read once per `batchSize` presses. Presses past the
- * end of the walk in the last batch are harmless and ignored. If a batch
- * yields fewer entries than presses (a keyup went elsewhere, for example
- * into a frame created or shown during the walk), the rest of the walk reads
- * the focused element after every press. Pages with a frame Tab can enter
- * (rendered, not `tabindex="-1"`; hidden frames cannot take focus) are
- * walked that way from the start: while focus is inside a frame, keyups go
- * to the frame's document, and the page's focused element is the frame
- * element, which then counts as one stop.
+ * then), and the log is read in batches: first just after the expected end
+ * of the walk (the rendered candidates plus two), then every
+ * `FOLLOW_UP_BATCH_SIZE` presses, unless `batchSize` is given. Presses past
+ * the end of the walk in the last batch are harmless and ignored. While
+ * focus is inside a frame, keyups go to the frame's document, so a batch
+ * yields fewer entries than presses; the walk then reads the focused element
+ * after every press (the page's focused element is the frame element, one
+ * opaque stop) until focus is back in the page, and batches again. A frame
+ * focus passes straight through within one batch is not listed as a stop.
  *
- * Iframes. The page cannot see inside an iframe (cross-origin ones not at
- * all), only that its focused element is the iframe element, which is
- * therefore one opaque stop. While focus stays in the same iframe, presses
- * do not count towards the budget (a large embed must not use it up) and
- * are not recorded; after `IFRAME_TAB_CAP` of them, the iframe is listed
- * in `stuckIframes` and focus is moved by script to the next tabbable
- * element after it in document order (before it, going backward), and the
- * walk goes on. Iframes matching `skipIframes` are moved past as soon as
- * Tab enters them. Measured the same way in Chromium, Firefox and WebKit,
- * same-origin and cross-origin.
+ * Frames (`<iframe>`, `<frame>`, `<object>`, `<embed>`). The page cannot see
+ * inside one (cross-origin ones not at all), only that its focused element
+ * is the frame element, which is therefore one opaque stop. While focus
+ * stays in the same frame, presses do not count towards the budget (a large
+ * embed must not use it up) and are not recorded; after `IFRAME_TAB_CAP` of
+ * them, the frame is listed in `stuckIframes` and focus is moved by script
+ * to the next tabbable element after it in document order (before it, going
+ * backward), and the walk goes on. Frames matching `skipIframes` are moved
+ * past as soon as Tab enters them. If focus goes straight back into a frame
+ * the walk has just moved it past (a page script pulling focus back), the
+ * walk ends as `frame-refocused`. Measured the same way in Chromium,
+ * Firefox and WebKit, same-origin and cross-origin.
  *
  * Afterwards the sentinel and listeners are removed, nothing is focused,
  * and the window scroll position is restored, even if the walk fails.
  *
  * @param page The page to walk (main frame).
  * @param direction `forward` (Tab) or `backward` (Shift+Tab).
- * @param options Budget and batching overrides.
+ * @param options Budget, batching and selector overrides.
  */
 export async function walkFocus(
   page: Page,
@@ -346,7 +409,9 @@ export async function walkFocus(
   // (or Option) while tapping Tab: pressing "Shift+Tab" each time costs a
   // round trip per modifier key event, doubling the walk time.
   const modifiers = [
-    ...((await resolveTabKey(page)) === "Alt+Tab" ? ["Alt"] : []),
+    ...((await resolveTabKey(page, options.container)) === "Alt+Tab"
+      ? ["Alt"]
+      : []),
     ...(direction === "backward" ? ["Shift"] : []),
   ];
 
@@ -356,58 +421,87 @@ export async function walkFocus(
     options.container,
   );
   try {
-    const { tabbableCount, hasFrames } = await handle.evaluate((w) => ({
-      tabbableCount: w.tabbableCount,
-      hasFrames: w.hasFrames,
-    }));
-    const budget = options.budget ?? walkBudget(tabbableCount);
-    let batchSize = hasFrames ? 1 : (options.batchSize ?? DEFAULT_BATCH_SIZE);
+    const { tabbableCount, renderedCount, frameCount } = await handle.evaluate(
+      (w) => ({
+        tabbableCount: w.tabbableCount,
+        renderedCount: w.renderedCount,
+        frameCount: w.frameCount,
+      }),
+    );
+    const budget = options.budget ?? walkBudget(tabbableCount, renderedCount);
+    const maxPresses = budget + IFRAME_TAB_CAP * (frameCount + 1);
+    // Presses before the next read of the in-page log; 1 is press by press.
+    let batchSize = options.batchSize ?? renderedCount + 2;
+    const followUpBatchSize = options.batchSize ?? FOLLOW_UP_BATCH_SIZE;
 
     const samples: number[] = [];
     const skip = options.skipIframes ?? [];
     let presses = 0;
-    // Presses that count towards the budget (not those inside an iframe).
+    // Presses that count towards the budget (not those inside a frame).
     let counted = 0;
     let walk = classifyWalk(samples);
 
-    // Iframes (press-by-press mode only, which pages with frames use): the
-    // iframe the focus is in, and the presses made inside it so far.
+    // Frames (handled press by press): the frame the focus is in, the
+    // presses made inside it so far, and a frame focus went straight back
+    // into after the walk moved it past.
     let frameId: number | null = null;
     let framePresses = 0;
+    let refocused: number | null = null;
     const stuck = new Set<number>();
-    const record = async (sample: FrameSample): Promise<void> => {
+    const skipPast = (id: number) =>
+      handle.evaluate((w, [id, skip]) => w.skipPast(id, skip), [
+        id,
+        skip,
+      ] as const);
+    // `movedPast`: frames focus was moved past by script since the last key
+    // press. Focus landing in one of them again means a script pulls it
+    // back, and moving it past again would never end.
+    const record = async (
+      sample: FrameSample,
+      movedPast = new Set<number>(),
+    ): Promise<void> => {
+      if (sample.frame && movedPast.has(sample.id)) {
+        refocused = sample.id;
+        return;
+      }
       if (sample.frame && sample.id === frameId) return;
       samples.push(sample.id);
       frameId = sample.frame ? sample.id : null;
       framePresses = 0;
       if (sample.frame && sample.skip) {
         frameId = null;
-        await record(
-          await handle.evaluate((w, [id, skip]) => w.skipPast(id, skip), [
-            sample.id,
-            skip,
-          ] as const),
-        );
+        movedPast.add(sample.id);
+        await record(await skipPast(sample.id), movedPast);
       }
     };
     if (batchSize > 1) await handle.evaluate((w) => w.listen());
 
     try {
       for (const modifier of modifiers) await page.keyboard.down(modifier);
-      while (counted < budget && !walk.endReason) {
+      while (
+        counted < budget &&
+        presses < maxPresses &&
+        refocused === null &&
+        !walk.endReason &&
+        !trailSettled(walk.trail)
+      ) {
         if (batchSize > 1) {
-          const count = Math.min(batchSize, budget - counted);
+          const count = Math.min(
+            batchSize,
+            budget - counted,
+            maxPresses - presses,
+          );
           for (let i = 0; i < count; i++) await page.keyboard.press("Tab");
           presses += count;
           counted += count;
           const drained = await handle.evaluate((w) => w.drain());
           samples.push(...drained);
+          batchSize = followUpBatchSize;
           if (drained.length !== count) {
-            // Some keyups did not reach the page: focus went into a frame
-            // (one shown or created during the walk). Those presses were
-            // made inside the frame, so they count towards its
-            // IFRAME_TAB_CAP, not the budget. Record where focus is now and
-            // continue press by press.
+            // Some keyups did not reach the page: focus went into a frame.
+            // Those presses were made inside the frame, so they count
+            // towards its IFRAME_TAB_CAP, not the budget. Record where focus
+            // is now and continue press by press until it is back out.
             batchSize = 1;
             const missing = count - drained.length;
             counted -= missing;
@@ -426,22 +520,23 @@ export async function walkFocus(
             skip,
           );
           if (sample.frame && sample.id === frameId) {
-            // Still inside the same iframe: Tab moves focus within it,
+            // Still inside the same frame: Tab moves focus within it,
             // which the page cannot see. Allow IFRAME_TAB_CAP presses
-            // outside the budget, then move focus past the iframe.
+            // outside the budget, then move focus past the frame.
             if (++framePresses >= IFRAME_TAB_CAP) {
               stuck.add(sample.id);
               frameId = null;
-              await record(
-                await handle.evaluate((w, [id, skip]) => w.skipPast(id, skip), [
-                  sample.id,
-                  skip,
-                ] as const),
-              );
+              await record(await skipPast(sample.id), new Set([sample.id]));
             }
           } else {
             counted++;
             await record(sample);
+          }
+          // Back in the page after a frame: batch again, unless the caller
+          // asked for press-by-press reads.
+          if (frameId === null && followUpBatchSize > 1) {
+            batchSize = followUpBatchSize;
+            await handle.evaluate((w) => w.listen());
           }
         }
         walk = classifyWalk(samples);
@@ -452,25 +547,28 @@ export async function walkFocus(
       }
     }
 
-    await ensureAxe(page);
+    const wantSelectors = options.selectors ?? true;
+    const frameIds = Array.from(stuck);
+    if (refocused !== null) frameIds.push(refocused);
+    if ((wantSelectors && walk.stops.length > 0) || frameIds.length > 0) {
+      await ensureAxe(page);
+    }
     const described = await handle.evaluate(
-      (w, ids) => w.describe(ids),
-      walk.stops,
+      (w, [ids, selectors]) => w.describe(ids, selectors),
+      [walk.stops, wantSelectors] as const,
     );
-    const stuckIds = Array.from(stuck);
-    const stuckDescribed = await handle.evaluate(
-      (w, ids) =>
-        w.describe(ids).map((d, i) => ({
-          selector: d.selector,
-          src: w.frameSrc(ids[i]),
-        })),
-      stuckIds,
+    const frames = await handle.evaluate(
+      (w, ids) => w.describeFrames(ids),
+      frameIds,
     );
     return {
       direction,
       stops: walk.stops.map((id, i) => ({ id, ...described[i] })),
-      stuckIframes: stuckDescribed,
-      endReason: walk.endReason ?? "budget-exhausted",
+      stuckIframes: frames.slice(0, stuck.size),
+      refocusedFrame: refocused === null ? undefined : frames[stuck.size],
+      endReason:
+        walk.endReason ??
+        (refocused === null ? "budget-exhausted" : "frame-refocused"),
       trail: walk.trail,
       elements: options.keepElements
         ? await handle.evaluateHandle((w) => w.elements)
@@ -489,10 +587,11 @@ export async function walkFocus(
 }
 
 /**
- * Count the tabbable candidates, add and focus the start sentinel, and
- * return the in-page helpers. Elements are kept in the page behind the
- * handle and only their ids cross over, so no attributes are added to the
- * page's elements and only visited elements get selectors (at the end).
+ * Count the tabbable candidates and frames, add and focus the start
+ * sentinel, and return the in-page helpers. Elements are kept in the page
+ * behind the handle and only their ids cross over, so no attributes are
+ * added to the page's elements and only visited elements get selectors (at
+ * the end, when asked for).
  */
 async function prepareWalk(
   page: Page,
@@ -500,15 +599,26 @@ async function prepareWalk(
   container: JSHandle<Element | null> | undefined,
 ): Promise<JSHandle<InPageWalk>> {
   return page.evaluateHandle(
-    ({ backward, container, selector, LEFT, SENTINEL }): InPageWalk => {
+    ({
+      backward,
+      container,
+      selector,
+      frameTags,
+      LEFT,
+      SENTINEL,
+    }): InPageWalk => {
       const scroll = { x: window.scrollX, y: window.scrollY };
+
+      const isFrame = (el: Element) => frameTags.includes(el.tagName);
+      const isRendered = (el: Element) =>
+        Array.from(el.getClientRects()).some(
+          (r) => r.width > 0 && r.height > 0,
+        ) && getComputedStyle(el).visibility === "visible";
 
       // Document order, open shadow roots included after their host.
       const tabbableIndex = new Map<Element, number>();
-      // A child frame Tab can enter: rendered and not removed from the tab
-      // order. Hidden ones (analytics, reCAPTCHA) cannot take focus, so they
-      // do not need the slower press-by-press walk.
-      let hasFrames = false;
+      let renderedCount = 0;
+      let frameCount = 0;
       const collect = (root: Document | ShadowRoot | Element) => {
         for (const el of Array.from(root.querySelectorAll("*"))) {
           if (
@@ -518,19 +628,11 @@ async function prepareWalk(
             !(el instanceof HTMLInputElement && el.type === "hidden")
           ) {
             tabbableIndex.set(el, tabbableIndex.size);
+            if (el.closest("[inert]") === null && isRendered(el)) {
+              renderedCount++;
+            }
           }
-          if (
-            !hasFrames &&
-            el.matches("iframe, frame, object, embed") &&
-            (el as HTMLElement).tabIndex >= 0 &&
-            el.closest("[inert]") === null &&
-            Array.from(el.getClientRects()).some(
-              (r) => r.width > 0 && r.height > 0,
-            ) &&
-            getComputedStyle(el).visibility === "visible"
-          ) {
-            hasFrames = true;
-          }
+          if (isFrame(el)) frameCount++;
           if (el.shadowRoot) collect(el.shadowRoot);
         }
       };
@@ -581,8 +683,7 @@ async function prepareWalk(
       const frameSample = (skip: string[]) => {
         const id = sample();
         const el = id >= 0 ? elements[id] : null;
-        const frame =
-          !!el && (el.tagName === "IFRAME" || el.tagName === "FRAME");
+        const frame = !!el && isFrame(el);
         return {
           id,
           frame,
@@ -609,21 +710,48 @@ async function prepareWalk(
         }
       };
 
+      // `fn` of each stop id with its axe selector, one selector per distinct
+      // element. Same tree ownership rule as generateSelectors(): set up
+      // axe's flattened tree unless a run is in progress, and leave axe as
+      // found. Needs axe in the page.
+      const withSelectors = <T>(
+        ids: number[],
+        fn: (id: number, selector: string) => T,
+      ): T[] => {
+        if (ids.length === 0) return [];
+        const axeGlobal = (window as any).axe;
+        const ownsTree = !axeGlobal._tree;
+        if (ownsTree) axeGlobal.setup(document);
+        try {
+          const cache = new Map<number, string>();
+          return ids.map((id) => {
+            let selector = cache.get(id);
+            if (selector === undefined) {
+              const raw: string | string[] = axeGlobal.utils.getSelector(
+                elements[id],
+              );
+              selector = Array.isArray(raw) ? raw.flat().join(" ") : raw;
+              cache.set(id, selector);
+            }
+            return fn(id, selector);
+          });
+        } finally {
+          if (ownsTree) axeGlobal.teardown();
+        }
+      };
+
       // An element outside an open modal <dialog> is inert and cannot take
       // focus: with a modal open, pass it as `container`.
       sentinel.focus({ preventScroll: true });
 
       return {
         tabbableCount: tabbableIndex.size,
-        hasFrames,
+        renderedCount,
+        frameCount,
         elements,
         frameSample,
         skipPast(id, skip) {
           const frame = elements[id];
-          const isRendered = (el: Element) =>
-            Array.from(el.getClientRects()).some(
-              (r) => r.width > 0 && r.height > 0,
-            ) && getComputedStyle(el).visibility === "visible";
           const after = (el: Element) =>
             (frame.compareDocumentPosition(el) &
               Node.DOCUMENT_POSITION_FOLLOWING) !==
@@ -652,10 +780,18 @@ async function prepareWalk(
           target.focus();
           return frameSample(skip);
         },
-        frameSrc(id) {
-          const frame = elements[id];
-          if (frame.hasAttribute("srcdoc")) return "srcdoc";
-          return frame.getAttribute("src") || "about:blank";
+        describeFrames(ids) {
+          return withSelectors(ids, (id, selector) => {
+            const frame = elements[id];
+            const src = frame.hasAttribute("srcdoc")
+              ? "srcdoc"
+              : frame.getAttribute(frame.tagName === "OBJECT" ? "data" : "src");
+            return {
+              selector,
+              src: src || "about:blank",
+              kind: frame.tagName.toLowerCase() as WalkFrame["kind"],
+            };
+          });
         },
         sample,
         listen: () => window.addEventListener("keyup", onKeyUp, true),
@@ -665,32 +801,18 @@ async function prepareWalk(
           log = [];
           return drained;
         },
-        describe(stopIds) {
-          const axeGlobal = (window as any).axe;
-          // Same tree ownership rule as generateSelectors(): set up axe's
-          // flattened tree unless a run is in progress, and leave axe as
-          // found. One selector per distinct element.
-          const ownsTree = !axeGlobal._tree;
-          if (ownsTree) axeGlobal.setup(document);
-          try {
-            const selectors = new Map<number, string>();
-            return stopIds.map((id) => {
-              const el = elements[id];
-              let selector = selectors.get(id);
-              if (selector === undefined) {
-                const raw: string | string[] = axeGlobal.utils.getSelector(el);
-                selector = Array.isArray(raw) ? raw.flat().join(" ") : raw;
-                selectors.set(id, selector);
-              }
-              return {
-                selector,
-                isIframe: el.tagName === "IFRAME" || el.tagName === "FRAME",
-                tabbableIndex: tabbableIndex.get(el) ?? -1,
-              };
-            });
-          } finally {
-            if (ownsTree) axeGlobal.teardown();
-          }
+        describe(stopIds, selectors) {
+          const describeStop = (id: number, selector?: string) => {
+            const el = elements[id];
+            return {
+              selector,
+              isIframe: isFrame(el),
+              tabbableIndex: tabbableIndex.get(el) ?? -1,
+            };
+          };
+          return selectors
+            ? withSelectors(stopIds, describeStop)
+            : stopIds.map((id) => describeStop(id));
         },
         cleanup() {
           window.removeEventListener("keyup", onKeyUp, true);
@@ -708,6 +830,7 @@ async function prepareWalk(
       backward,
       container: container ?? null,
       selector: TABBABLE_SELECTOR,
+      frameTags: FRAME_TAGS,
       LEFT,
       SENTINEL,
     },

@@ -21,7 +21,10 @@ import {
   type ScreenshotInteractionState,
 } from "./interaction-states.js";
 import axe from "axe-core";
-import { type AccessibilityBaseline } from "./accessibility-baseline.js";
+import {
+  type AccessibilityBaseline,
+  validateAccessibilityBaseline,
+} from "./accessibility-baseline.js";
 import {
   dispatchAssertion,
   normalizeTarget,
@@ -29,7 +32,9 @@ import {
 import {
   annotateCheckWarning,
   assertCheckFindings,
+  bestPracticeOnlyRules,
   CHECK_LABELS,
+  CHECK_RULES,
 } from "./internal/a11y-check-findings.js";
 import { collectAccessibleNameFindings } from "./accessible-names.js";
 import { annotateAccessibleNameFindings } from "./internal/duplicate-link-names.js";
@@ -199,8 +204,12 @@ export interface AccessibilityOptions {
 
   /**
    * Best-practice scan mode.
-   * - 'soft': uses expect.soft() (default, current behaviour)
-   * - 'hard': uses expect() — test fails immediately on violations
+   * - 'soft': runs the scan; violations fail the test softly
+   *   (`expect.soft()`), so the WCAG scan and the other checks still run
+   *   (default)
+   * - 'hard': the same as 'soft'. Kept so existing options still type-check:
+   *   violations used to stop the test at once, but every scan and check
+   *   now runs before the hard WCAG assertion.
    * - 'off': skips best-practice scan entirely
    */
   bestPracticeMode?: "soft" | "hard" | "off";
@@ -308,10 +317,53 @@ export async function checkAccessibility(
     testInfo.annotations.push({ type: "@a11y" });
   }
 
+  // A mistake in the test code: fail before any scan runs, saying where it
+  // is, rather than once per scan or check that uses the baseline.
+  if (baseline) {
+    try {
+      validateAccessibilityBaseline(baseline);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `checkAccessibility: the in-code baseline is not valid: ${message}`,
+        { cause: error },
+      );
+    }
+  }
+
   // An in-code baseline is shared by every scan and check. Track matches
   // across this call so that an entry matched by any of them is not reported
   // as stale.
   const sharedBaselineMatches = new Set<number>();
+  // Rules nothing in this call runs: their entries in a shared in-code
+  // baseline cannot be matched, so they are not reported as stale.
+  const notRun = new Set<string>(
+    baseline
+      ? [
+          ...(bestPracticeMode === "off"
+            ? bestPracticeOnlyRules(wcagTags)
+            : []),
+          ...(focusStates ? [] : CHECK_RULES["focus-states"]),
+          ...(keyboardTraps ? [] : CHECK_RULES.keyboard),
+        ]
+      : [],
+  );
+
+  // An error in one of the checks after the axe scans (a page script
+  // throwing during the keyboard walk, for example) fails the test softly
+  // and names the check, so the other checks and the WCAG assertion still
+  // run. Errors once the page is closed are rethrown.
+  const runCheck = async (label: string, check: () => Promise<void>) => {
+    try {
+      await check();
+    } catch (error) {
+      if (page.isClosed()) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      expect
+        .soft(null, `${label} could not run: ${message}`)
+        .toBe("check completed");
+    }
+  };
 
   // Scan first, assert last: every soft-asserted scan and check runs before
   // the hard WCAG assertion, so a WCAG failure cannot stop the later checks,
@@ -360,39 +412,45 @@ export async function checkAccessibility(
   //      because the modal Escape test can close an open dialog.
   // ---------------------------------------------------------------------
   if (accessibleNames) {
-    const findings = await collectAccessibleNameFindings(page, { exclude });
-    annotateAccessibleNameFindings(testInfo, findings);
+    await runCheck(CHECK_LABELS.names, async () => {
+      const findings = await collectAccessibleNameFindings(page, { exclude });
+      annotateAccessibleNameFindings(testInfo, findings);
+    });
   }
 
   if (focusStates) {
-    const findings = await collectFocusStateContrastFindings(page, {
-      exclude,
+    await runCheck(CHECK_LABELS["focus-states"], async () => {
+      const findings = await collectFocusStateContrastFindings(page, {
+        exclude,
+      });
+      await assertCheckFindings(
+        testInfo,
+        "focus-states",
+        CHECK_LABELS["focus-states"],
+        findings,
+        baseline,
+        sharedBaselineMatches,
+      );
     });
-    await assertCheckFindings(
-      testInfo,
-      "focus-states",
-      CHECK_LABELS["focus-states"],
-      findings,
-      baseline,
-      sharedBaselineMatches,
-    );
   }
 
   if (keyboardTraps) {
-    const findings = await collectKeyboardTrapFindings(page, {
-      exclude,
-      keyboardTrapIframeExclude,
-      onWarning: (message) =>
-        annotateCheckWarning(testInfo, "keyboard", message),
+    await runCheck(CHECK_LABELS.keyboard, async () => {
+      const findings = await collectKeyboardTrapFindings(page, {
+        exclude,
+        keyboardTrapIframeExclude,
+        onWarning: (message) =>
+          annotateCheckWarning(testInfo, "keyboard", message),
+      });
+      await assertCheckFindings(
+        testInfo,
+        "keyboard",
+        CHECK_LABELS.keyboard,
+        findings,
+        baseline,
+        sharedBaselineMatches,
+      );
     });
-    await assertCheckFindings(
-      testInfo,
-      "keyboard",
-      CHECK_LABELS.keyboard,
-      findings,
-      baseline,
-      sharedBaselineMatches,
-    );
   }
 
   // The hard WCAG assertion runs last; see "Scan first, assert last" above.
@@ -403,6 +461,7 @@ export async function checkAccessibility(
       scan: "wcag",
       expectFn: expect,
       scanLabel: "WCAG scan",
+      notRun,
     },
     baseline,
     sharedBaselineMatches,

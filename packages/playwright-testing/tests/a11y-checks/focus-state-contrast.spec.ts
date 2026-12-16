@@ -177,6 +177,68 @@ test("hovers below-the-fold elements on pages with smooth scrolling", async ({
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
+test("restores the scroll position of inner scroll containers", async ({
+  page,
+}) => {
+  await load(
+    page,
+    `${styles}<div id="scroller" style="height: 100px; overflow: auto">
+       <div style="height: 2000px"></div>
+       <a id="hover-link" href="/a">Deep inside</a>
+     </div>`,
+  );
+
+  const findings = await collectFocusStateContrastFindings(page);
+
+  expect(rulesAndTargets(findings)).toEqual([
+    ["hover-state-color-contrast", "#hover-link"],
+  ]);
+  expect(await page.locator("#scroller").evaluate((el) => el.scrollTop)).toBe(
+    0,
+  );
+});
+
+test("hovers an element a scroll container has clipped out of sight", async ({
+  page,
+}) => {
+  // The link is inside the window but scrolled above the container's
+  // visible area, so only scrolling the container brings it under the
+  // pointer.
+  await load(
+    page,
+    `${styles}<div style="height: 400px"></div>
+     <div id="scroller" style="height: 100px; overflow: auto">
+       <div style="height: 50px"></div>
+       <a id="hover-link" href="/a">Clipped</a>
+       <div style="height: 1000px"></div>
+     </div>`,
+  );
+  await page.locator("#scroller").evaluate((el) => (el.scrollTop = 200));
+
+  const findings = await collectFocusStateContrastFindings(page);
+
+  expect(rulesAndTargets(findings)).toEqual([
+    ["hover-state-color-contrast", "#hover-link"],
+  ]);
+  expect(await page.locator("#scroller").evaluate((el) => el.scrollTop)).toBe(
+    200,
+  );
+});
+
+test("does not report an excluded descendant of a checked element", async ({
+  page,
+}) => {
+  await load(
+    page,
+    `${styles}<style>#wrap:focus .note { color: #bbb; }</style>
+     <a id="wrap" href="/w">Read <span class="note">(external)</span></a>`,
+  );
+
+  expect(
+    await collectFocusStateContrastFindings(page, { exclude: [".note"] }),
+  ).toEqual([]);
+});
+
 test.describe("grouping identical elements", () => {
   // Counts axe runs made by the check (axe is injected first so the check
   // reuses this instance).
@@ -262,6 +324,30 @@ test.describe("grouping identical elements", () => {
       ["hover-state-color-contrast", 'a[href="/5"]'],
       ["hover-state-color-contrast", 'a[href="/7"]'],
       ["hover-state-color-contrast", 'a[href="/9"]'],
+    ]);
+  });
+
+  test("does not treat a modern colour syntax as an opaque background", async ({
+    page,
+  }) => {
+    // #767676 passes on black (4.6:1) and white (4.54:1); #999 passes on
+    // black but fails on white. The transparent oklch() tint must not hide
+    // the different backgrounds behind it from grouping.
+    await load(
+      page,
+      `${styles}<style>
+         .o { background: transparent; border: none; color: #767676; }
+         .o:hover { color: #999; }
+         .tint { background: oklch(1 0 0 / 0); margin: 0; }
+       </style>
+       <div style="background: #000"><p class="tint"><a class="o" href="/dark">On dark</a></p></div>
+       <div style="background: #fff"><p class="tint"><a class="o" href="/light">On light</a></p></div>`,
+    );
+
+    const findings = await collectFocusStateContrastFindings(page);
+
+    expect(rulesAndTargets(findings)).toEqual([
+      ["hover-state-color-contrast", 'a[href$="light"]'],
     ]);
   });
 

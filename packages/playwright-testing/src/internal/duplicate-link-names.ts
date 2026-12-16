@@ -33,14 +33,38 @@ function withoutFragment(url: string): string {
 }
 
 /**
+ * `url` with spellings of the same address made equal: an empty `#` or `?`
+ * is dropped, and so is a trailing slash on a path other than `/`
+ * (`/about/` and `/about` match). Query strings otherwise count, so
+ * `/search?q=a` and `/search?q=b` differ. URLs that do not parse (an
+ * unresolvable `href`) are compared as written.
+ */
+export function normalizeLinkUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
+    parsed.pathname = parsed.pathname.slice(0, -1);
+  }
+  // Assigning an empty string clears the "?" and "#" a bare one leaves.
+  if (parsed.search === "") parsed.search = "";
+  if (parsed.hash === "") parsed.hash = "";
+  return parsed.href;
+}
+
+/**
  * The destination used for comparison. In-page anchors (the URL without its
  * fragment equals the current page without its fragment) all count as the
  * current page, so "Back to top" links to `#top` and `#main` match. Links to
  * another page keep their fragment: `/faq#q1` and `/faq#q2` differ.
  */
 function comparableUrl(href: string, pageUrl: string): string {
-  const base = withoutFragment(href);
-  return base === pageUrl ? base : href;
+  const url = normalizeLinkUrl(href);
+  const base = withoutFragment(url);
+  return base === pageUrl ? base : url;
 }
 
 /**
@@ -61,7 +85,7 @@ export function findDuplicateLinkNames(
   links: readonly CollectedLink[],
   pageUrl: string,
 ): CheckFinding[] {
-  const page = withoutFragment(pageUrl);
+  const page = withoutFragment(normalizeLinkUrl(pageUrl));
   const groups = new Map<string, CollectedLink[]>();
   for (const link of links) {
     const key = normalizeLinkName(link.name);
@@ -105,7 +129,7 @@ export function annotateAccessibleNameFindings(
     annotateCheckWarning(
       testInfo,
       "names",
-      `${finding.description} Links: ${finding.targets.join(", ")}. No finding was reported.`,
+      `${finding.description} Links: ${finding.targets.join(", ")}. This is a warning and does not fail the test.`,
     );
   }
 }

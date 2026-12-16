@@ -38,9 +38,10 @@ export interface KeyboardTrapOptions {
   baseline?: AccessibilityBaseline;
 
   /**
-   * CSS selectors of iframes not to Tab into (for example third-party
-   * embeds that manage their own focus): when Tab reaches one, focus is
-   * moved straight past it. Iframes matching `exclude` are skipped too.
+   * CSS selectors of iframes (or `<object>` / `<embed>` elements) not to
+   * Tab into, for example third-party embeds that manage their own focus:
+   * when Tab reaches one, focus is moved straight past it. Ones matching
+   * `exclude` are skipped too.
    */
   keyboardTrapIframeExclude?: string[];
 
@@ -76,8 +77,10 @@ const keyName = (direction: WalkDirection) =>
  * The page is walked with Tab from its start and with Shift+Tab from its
  * end (Tab and Shift+Tab only, never arrow keys, so a composite widget with
  * a roving tabindex or `aria-activedescendant` is one stop). Each walk ends
- * when focus leaves the document, comes back to where it started, or a
- * press budget of twice the number of focusable elements plus 10 runs out.
+ * when focus leaves the document, comes back to where it started, has only
+ * gone over elements it already visited for long enough to show a trap, or
+ * a press budget runs out: twice the number of visible focusable elements,
+ * plus one press per hidden one, plus 10.
  *
  * - `keyboard-trap`: the budget ran out while focus only went over elements
  *   it had already visited in that walk: it stalled on one element or cycled
@@ -128,14 +131,18 @@ const keyName = (direction: WalkDirection) =>
  * nothing inside of which can take focus, produces no finding and a
  * message to `onWarning`.
  *
- * Iframes are opaque: the walk cannot see inside them (cross-origin ones
- * least of all), so an iframe counts as one stop and is never a target.
- * While focus stays inside an iframe, up to 50 more Tab presses are made
- * (outside the press budget); if focus has not come back out by then, focus
- * is moved to the next element after the iframe, the walk goes on, and a
- * message naming the iframe (selector and `src`) goes to `onWarning`, once
- * per iframe. Iframes matching `keyboardTrapIframeExclude` or `exclude`
- * are not walked inside: focus is moved past them as soon as Tab enters.
+ * Iframes, and `<object>` and `<embed>` elements (a PDF viewer, for
+ * example), are opaque: the walk cannot see inside them (cross-origin ones
+ * least of all), so each counts as one stop and is never a target. While
+ * focus stays inside one, up to 50 more Tab presses are made (outside the
+ * press budget); if focus has not come back out by then, focus is moved to
+ * the next element after it, the walk goes on, and a message naming it
+ * (selector and `src`) goes to `onWarning`, once per element. Ones matching
+ * `keyboardTrapIframeExclude` or `exclude` are not walked inside: focus is
+ * moved past them as soon as Tab enters. If a page script puts focus
+ * straight back into one each time it is moved past, the walk stops and a
+ * message naming it goes to `onWarning`: that can be a real trap, but one a
+ * person must judge.
  *
  * Elements matching `exclude` are never targets, but focus still passes
  * through them, as it does for users. A modal matching `exclude` is still
@@ -168,22 +175,23 @@ export async function collectKeyboardTrapFindings(
     ...(options.keyboardTrapIframeExclude ?? []),
     ...exclude,
   ];
-  // Iframes focus stayed inside, by selector: one warning each per call.
-  const stuckIframes = new Map<string, string>();
+  // Frames focus stayed inside, by selector: one warning each per call.
+  const stuckIframes = new Set<string>();
   const walk = async (direction: WalkDirection, batchSize?: number) => {
     const result = await walkFocus(page, direction, {
       batchSize,
       keepElements: true,
+      selectors: false,
       container: modal,
       skipIframes,
     });
     handles.push(result.elements!);
     walked.push(result.elements!);
-    for (const { selector, src } of result.stuckIframes) {
+    for (const { selector, src, kind } of result.stuckIframes) {
       if (!stuckIframes.has(selector)) {
-        stuckIframes.set(selector, src);
+        stuckIframes.add(selector);
         warn(
-          `focus stayed inside the iframe ${selector} (src: ${src}) for ${IFRAME_TAB_CAP} Tab presses, so the walk moved past it. Keyboard traps inside iframes are not checked; exclude it with keyboardTrapIframeExclude if it manages its own focus.`,
+          `focus stayed inside the ${kind} ${selector} (src: ${src}) for ${IFRAME_TAB_CAP} Tab presses, so the walk moved past it. Keyboard traps inside iframes, objects and embeds are not checked; exclude it with keyboardTrapIframeExclude if it manages its own focus.`,
         );
       }
     }
@@ -198,6 +206,13 @@ export async function collectKeyboardTrapFindings(
     for (const direction of DIRECTIONS) {
       const first = await walk(direction);
       let verdict = analyzeWalk(first);
+      if (first.refocusedFrame) {
+        const { kind, selector, src } = first.refocusedFrame;
+        verdict = {
+          kind: "inconclusive",
+          reason: `focus went straight back into the ${kind} ${selector} (src: ${src}) each time it was moved past it, which can be a keyboard trap set by a page script; check it by hand`,
+        };
+      }
 
       // Only the modal is walked, and focus leaving it ends the walk, so
       // a "trap" is focus kept inside the modal: allowed.

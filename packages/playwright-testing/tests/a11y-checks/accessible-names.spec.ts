@@ -37,7 +37,7 @@ test("checkAccessibleNames warns about duplicate link names without failing", as
   );
   expect(warnings).toHaveLength(1);
   expect(warnings[0].description).toMatch(
-    /^Accessible names check: 2 links share the accessible name "Read case study" but go to 2 different URLs\. This fails WCAG 2\.4\.9 .* Links: #one, #two\. No finding was reported\.$/,
+    /^Accessible names check: 2 links share the accessible name "Read case study" but go to 2 different URLs\. This fails WCAG 2\.4\.9 .* Links: #one, #two\. This is a warning and does not fail the test\.$/,
   );
   // A warning is not a failure, and no baseline file is written.
   expect(testInfo.errors).toEqual([]);
@@ -114,6 +114,23 @@ test.describe("duplicate-link-name", () => {
          <a href="#top">Back to top</a>
          <a href="#main">Back to top</a>
          <a href="/page">Back to top</a>
+       </main>`,
+    );
+
+    expect(await collectAccessibleNameFindings(page)).toEqual([]);
+  });
+
+  test("same-page anchors match even when a base element points elsewhere", async ({
+    page,
+  }) => {
+    await serve(
+      page,
+      `<base href="https://example.test/other/">
+       <main id="main">
+         <a href="#top">Back to top</a>
+         <a href="#main">Back to top</a>
+         <a href="/about/">About</a>
+         <a href="https://example.test/about">About</a>
        </main>`,
     );
 

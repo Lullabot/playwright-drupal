@@ -40,14 +40,26 @@ interface InPageCheck {
    * a single element that cannot be grouped.
    */
   unitCount: number;
-  /** Candidate elements found. */
-  elementCount: number;
-  /** Scroll unit `u`'s element into view; the point to hover, or null. */
-  hoverPoint(u: number): { x: number; y: number } | null;
-  /** Run `color-contrast` for unit `u` in the state already applied. */
-  check(u: number, state: ContrastState): Promise<StateContrastViolation[]>;
-  /** Focus unit `u`'s element (as `:focus-visible`), then `check()` it. */
-  focusAndCheck(u: number): Promise<StateContrastViolation[]>;
+  /**
+   * Focus each unit's element in turn (as `:focus-visible`) and check it.
+   * One call for every unit saves a round trip per element.
+   */
+  focusAll(): Promise<StateContrastViolation[]>;
+  /**
+   * Check unit `prev` in the hover state the pointer has just applied (skip
+   * when `prev` is -1), then scroll unit `next`'s element into view and
+   * return the point to hover, or null (also when `next` is past the last
+   * unit). One call per pointer move instead of two.
+   */
+  hoverStep(
+    prev: number,
+    next: number,
+  ): Promise<{
+    violations: StateContrastViolation[];
+    point: { x: number; y: number } | null;
+  }>;
+  /** Put back the scroll position of every element `hoverStep()` scrolled. */
+  restoreScroll(): void;
 }
 
 /**
@@ -57,8 +69,11 @@ interface InPageCheck {
  * Each keyboard-focusable element (`a[href]`, `button`, `input`, `select`,
  * `textarea`, `summary` and `[tabindex]`, with `tabIndex >= 0`; not
  * disabled, hidden from screen readers, inert, a hidden input, or matching
- * `exclude`) is checked hovered with the real pointer, then focused. In each
- * state axe-core's `color-contrast` rule runs on that element only.
+ * `exclude`) is checked focused, then hovered with the real pointer. In each
+ * state axe-core's `color-contrast` rule runs on that element only, with
+ * `exclude` passed to axe too. Elements inside shadow roots are not
+ * candidates, and custom elements and shadow hosts are checked one by one
+ * rather than grouped.
  *
  * Only state-specific problems are reported: text that already fails
  * `color-contrast` at rest is left to the WCAG scan, so one problem is not
@@ -78,7 +93,8 @@ interface InPageCheck {
  * descendant or an ancestor, or their `::before` / `::after`.
  *
  * Afterwards the pointer is moved away (as `takeAccessibleScreenshot()`
- * clears hover), the active element is blurred, and the scroll position is
+ * clears hover), the active element is blurred, and the scroll position of
+ * the window and of any scroll container moved to reach an element is
  * restored, even if the check fails.
  *
  * @param page The page to inspect.
@@ -105,23 +121,26 @@ export async function collectFocusStateContrastFindings(
     const units = await handle.evaluate((c) => c.unitCount);
     const violations: StateContrastViolation[] = [];
 
-    for (let u = 0; u < units; u++) {
-      violations.push(
-        ...(await handle.evaluate((c, u) => c.focusAndCheck(u), u)),
-      );
-    }
+    violations.push(...(await handle.evaluate((c) => c.focusAll())));
     await blurActiveElement(page);
 
-    // The pointer must reach the page for real hover.
+    // The pointer must reach the page for real hover. Each step checks the
+    // unit hovered by the previous one and finds where to hover next; the
+    // last step (next === units) only checks.
     await removeShield();
     removeShield = undefined;
-    for (let u = 0; u < units; u++) {
-      const point = await handle.evaluate((c, u) => c.hoverPoint(u), u);
-      if (!point) continue;
-      await page.mouse.move(point.x, point.y);
-      violations.push(
-        ...(await handle.evaluate((c, u) => c.check(u, "hover"), u)),
+    let hovered = -1;
+    for (let u = 0; u <= units; u++) {
+      const step = await handle.evaluate(
+        (c, [prev, next]) => c.hoverStep(prev, next),
+        [hovered, u],
       );
+      violations.push(...step.violations);
+      hovered = -1;
+      if (step.point) {
+        await page.mouse.move(step.point.x, step.point.y);
+        hovered = u;
+      }
     }
 
     return buildStateContrastFindings(violations);
@@ -137,6 +156,8 @@ export async function collectFocusStateContrastFindings(
         await blurActiveElement(page);
       } finally {
         try {
+          // Inner scroll containers first, then the window.
+          await handle?.evaluate((c) => c.restoreScroll());
           await page.evaluate(
             ({ x, y }) =>
               window.scrollTo({ left: x, top: y, behavior: "instant" }),
@@ -183,7 +204,11 @@ export async function collectFocusStateContrastFindings(
  * one, and anything stacked over or under the element at its centre
  * (per axe's own element stack) other than its descendants and those
  * ancestors. If any stylesheet cannot be read (even after fetching a
- * cross-origin one), nothing is grouped.
+ * cross-origin one), nothing is grouped. Custom elements, shadow hosts and
+ * elements containing either are not grouped, since their shadow content
+ * is not compared. An ancestor counts as painting an opaque background only
+ * with an `rgb()` / `rgba()` colour at full alpha, `opacity: 1`, normal
+ * blending and no backdrop filter.
  *
  * Assumption: scripts that react to hover or focus treat elements that are
  * identical by the above in the same way.
@@ -229,7 +254,12 @@ async function prepare(
 
     const failingNodes = async (include: Element[]) => {
       if (include.length === 0) return [];
-      const results = await axeGlobal.run({ include }, runOptions);
+      // Exclude too, so a failing excluded descendant of a candidate is not
+      // reported.
+      const results = await axeGlobal.run(
+        { include, exclude: [...exclude] },
+        runOptions,
+      );
       return (results.violations as any[]).flatMap((violation) =>
         (violation.nodes as any[]).map((node) => ({
           node,
@@ -353,24 +383,30 @@ async function prepare(
         ...Array.from(document.styleSheets),
         ...((document as any).adoptedStyleSheets ?? []),
       ];
+      const rulesOf = async (
+        sheet: CSSStyleSheet,
+      ): Promise<CSSRuleList | null> => {
+        try {
+          return sheet.cssRules;
+        } catch {
+          // Cross-origin without CORS mode: fetch and parse it again. A
+          // short timeout keeps a slow host from stalling the test; on
+          // failure nothing is grouped (slower, but still correct).
+          if (!sheet.href) return null;
+          const response = await fetch(sheet.href, {
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) return null;
+          const copy = new CSSStyleSheet();
+          copy.replaceSync(await response.text());
+          return copy.cssRules;
+        }
+      };
       try {
-        for (const sheet of sheets) {
-          let rules: CSSRuleList;
-          try {
-            rules = sheet.cssRules;
-          } catch {
-            // Cross-origin without CORS mode: fetch and parse it again. A
-            // short timeout keeps a slow host from stalling the test; on
-            // failure nothing is grouped (slower, but still correct).
-            if (!sheet.href) return null;
-            const response = await fetch(sheet.href, {
-              signal: AbortSignal.timeout(5000),
-            });
-            if (!response.ok) return null;
-            const copy = new CSSStyleSheet();
-            copy.replaceSync(await response.text());
-            rules = copy.cssRules;
-          }
+        // Fetch every cross-origin sheet at once, then visit in order.
+        const sheetRules = await Promise.all(sheets.map(rulesOf));
+        for (const rules of sheetRules) {
+          if (rules === null) return null;
           visit(rules, null);
         }
         for (const selector of selectors) document.querySelector(selector);
@@ -379,7 +415,9 @@ async function prepare(
       }
       return selectors;
     };
-    const selectors = await stateSelectors();
+    // A single element has nothing to group with: skip reading the
+    // stylesheets.
+    const selectors = elements.length < 2 ? null : await stateSelectors();
 
     // Which rewritten rules each node matches. One native querySelectorAll
     // per rule is far cheaper than testing every rule against every node
@@ -407,10 +445,36 @@ async function prepare(
       [null, "::before", "::after"].some(
         (pseudo) => getComputedStyle(node, pseudo).backgroundImage !== "none",
       );
+    // Whether `node` paints a solid background that hides everything
+    // behind it. Only `rgb()` / `rgba()` colours (comma or space syntax,
+    // `/ alpha` included) are read; any other format, such as `oklch()` or
+    // `color-mix()`, counts as not opaque, which only makes grouping more
+    // careful. Opacity, blending and a backdrop filter also let what is
+    // behind show through.
     const isOpaque = (node: Element) => {
-      const color = getComputedStyle(node).backgroundColor;
-      const alpha = color.match(/rgba?\([^)]*,\s*([\d.]+)\)/)?.[1];
-      return color !== "transparent" && (alpha === undefined || alpha === "1");
+      const style = getComputedStyle(node);
+      const backdrop =
+        style.getPropertyValue("backdrop-filter") ||
+        style.getPropertyValue("-webkit-backdrop-filter");
+      if (
+        style.opacity !== "1" ||
+        style.mixBlendMode !== "normal" ||
+        (backdrop !== "" && backdrop !== "none")
+      ) {
+        return false;
+      }
+      const channels = style.backgroundColor
+        .match(/^rgba?\(([^)]*)\)$/)?.[1]
+        .split(/[\s,/]+/)
+        .filter(Boolean);
+      if (!channels || channels.length < 3 || channels.length > 4) {
+        return false;
+      }
+      if (channels.length === 3) return true;
+      const alpha = channels[3];
+      return alpha.endsWith("%")
+        ? parseFloat(alpha) === 100
+        : parseFloat(alpha) === 1;
     };
     const hasText = (node: Element) =>
       Array.from(node.childNodes).some(
@@ -432,12 +496,22 @@ async function prepare(
     /** The grouping key of `el`, or null when it must be checked alone. */
     const groupKey = (el: HTMLElement): string | null => {
       if (selectors === null) return null;
+      // Shadow DOM content is invisible to the structure and stylesheet
+      // comparison below, so custom elements and shadow hosts stay alone.
+      if (el.tagName.includes("-") || el.shadowRoot) return null;
       const boxes = Array.from(el.getClientRects()).filter(
         (r) => r.width > 0 && r.height > 0,
       );
       if (boxes.length !== 1) return null;
 
       const descendants = Array.from(el.querySelectorAll("*"));
+      if (
+        descendants.some(
+          (node) => node.tagName.includes("-") || node.shadowRoot,
+        )
+      ) {
+        return null;
+      }
       const background: Element[] = [];
       let painter: Element | null = el.parentElement;
       while (painter) {
@@ -510,7 +584,7 @@ async function prepare(
 
     const check = async (
       u: number,
-      state: "hover" | "focus",
+      state: ContrastState,
     ): Promise<StateContrastViolation[]> => {
       finishTransitions();
       const [representative, ...others] = units[u];
@@ -543,20 +617,25 @@ async function prepare(
       if (others.length === 0) return violations;
 
       // Members have the same structure: the failing node at the same
-      // position fails too.
-      const positions = failing.map(({ node }) =>
-        node.element === representative
-          ? -1
-          : Array.from(representative.querySelectorAll("*")).indexOf(
-              node.element,
-            ),
+      // position fails too. A failing node outside the representative (axe
+      // can report one when its colours depend on it) has no position, so
+      // it is not copied to the members.
+      const representativeDescendants = Array.from(
+        representative.querySelectorAll("*"),
       );
+      const positions = failing.map(({ node }): number | "self" | null => {
+        if (node.element === representative) return "self";
+        const index = representativeDescendants.indexOf(node.element);
+        return index === -1 ? null : index;
+      });
       withAxeTree(() => {
         for (const member of others) {
           const memberDescendants = Array.from(member.querySelectorAll("*"));
           failing.forEach(({ node, helpUrl }, i) => {
+            const position = positions[i];
+            if (position === null) return;
             const element =
-              positions[i] === -1 ? member : memberDescendants[positions[i]];
+              position === "self" ? member : memberDescendants[position];
             if (!element) return;
             add(element, axeGlobal.utils.getSelector(element), node, helpUrl);
           });
@@ -565,46 +644,82 @@ async function prepare(
       return violations;
     };
 
-    return {
-      unitCount: units.length,
-      elementCount: elements.length,
-      hoverPoint(u) {
-        const el = units[u][0];
-        const inView = (r: DOMRect) =>
-          r.top >= 0 &&
-          r.left >= 0 &&
-          r.bottom <= window.innerHeight &&
-          r.right <= window.innerWidth;
-        let rect = Array.from(el.getClientRects()).find(
+    // Scroll positions of elements scrolled to reach a hover target, as
+    // first seen, so restoreScroll() can put them back.
+    const savedScroll = new Map<Element, { left: number; top: number }>();
+    const saveScroll = (el: Element) => {
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        if (!savedScroll.has(node)) {
+          savedScroll.set(node, { left: node.scrollLeft, top: node.scrollTop });
+        }
+      }
+    };
+
+    const hoverPoint = (u: number): { x: number; y: number } | null => {
+      const el = units[u][0];
+      const inView = (r: DOMRect) =>
+        r.top >= 0 &&
+        r.left >= 0 &&
+        r.bottom <= window.innerHeight &&
+        r.right <= window.innerWidth;
+      const box = () =>
+        Array.from(el.getClientRects()).find(
           (r) => r.width > 0 && r.height > 0,
         );
-        if (!rect) return null;
-        if (!inView(rect)) {
-          el.scrollIntoView({
-            block: "center",
-            inline: "center",
-            behavior: "instant",
-          });
-          rect = Array.from(el.getClientRects()).find(
-            (r) => r.width > 0 && r.height > 0,
-          );
-          if (!rect) return null;
-        }
+      // The centre of `rect` if the element is on top there, so real hover
+      // reaches it; otherwise null.
+      const centreOnTop = (rect: DOMRect) => {
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
         const hit = document.elementFromPoint(x, y);
-        // Real hover only reaches the element if it is on top at that point.
         return hit && el.contains(hit) ? { x, y } : null;
+      };
+      const rect = box();
+      if (!rect) return null;
+      // Inside the window is not enough: a scroll container can have
+      // clipped the element out of sight. Scroll it into view whenever the
+      // pointer would not land on it, then look again.
+      if (inView(rect)) {
+        const point = centreOnTop(rect);
+        if (point) return point;
+      }
+      saveScroll(el);
+      el.scrollIntoView({
+        block: "center",
+        inline: "center",
+        behavior: "instant",
+      });
+      const scrolled = box();
+      return scrolled ? centreOnTop(scrolled) : null;
+    };
+
+    return {
+      unitCount: units.length,
+      async focusAll() {
+        const violations: StateContrastViolation[] = [];
+        for (let u = 0; u < units.length; u++) {
+          const el = units[u][0];
+          // `focusVisible` makes `:focus-visible` match even when the last
+          // input was a pointer click; `preventScroll` because axe does not
+          // need the element in view.
+          el.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+          if (document.activeElement !== el) continue;
+          violations.push(...(await check(u, "focus")));
+        }
+        return violations;
       },
-      check,
-      async focusAndCheck(u) {
-        const el = units[u][0];
-        // `focusVisible` makes `:focus-visible` match even when the last
-        // input was a pointer click; `preventScroll` because axe does not
-        // need the element in view.
-        el.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-        if (document.activeElement !== el) return [];
-        return check(u, "focus");
+      async hoverStep(prev, next) {
+        const violations = prev >= 0 ? await check(prev, "hover") : [];
+        const point = next < units.length ? hoverPoint(next) : null;
+        return { violations, point };
+      },
+      restoreScroll() {
+        // The window's own scroll position is restored by the caller.
+        for (const [node, { left, top }] of savedScroll) {
+          if (node === document.scrollingElement) continue;
+          node.scrollLeft = left;
+          node.scrollTop = top;
+        }
       },
     };
   }, exclude);

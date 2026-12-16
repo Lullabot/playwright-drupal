@@ -77,7 +77,12 @@ async function collectLinks(
           const raw = el.getAttribute("href") ?? "";
           let href: string;
           try {
-            href = new URL(raw, document.baseURI).href;
+            // A bare fragment always points into this page, even when a
+            // <base> element sets a different base URL.
+            href = new URL(
+              raw,
+              raw.startsWith("#") ? document.URL : document.baseURI,
+            ).href;
           } catch {
             // Unresolvable against the base (e.g. about:blank): compare as
             // written.
