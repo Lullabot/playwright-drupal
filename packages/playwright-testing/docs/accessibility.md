@@ -425,6 +425,10 @@ recorded as a trace action.
 - Only Tab and Shift+Tab are pressed. Arrow-key behaviour inside composite
   widgets is not checked.
 - A script that cancels every Tab press on the page is not reported.
+- Elements with `tabindex="-1"` are treated as deliberately left out of the
+  Tab order, so one left out by mistake is not reported.
+  For controls that must be reachable, [assert it in your own
+  test](screenshots-and-visual-comparisons.md#check-the-real-tab-order).
 - A dialog whose closing animation takes longer than half a second can get a
   warning that Escape does not release focus.
 - Scroll positions of nested scrolling containers are not restored.
