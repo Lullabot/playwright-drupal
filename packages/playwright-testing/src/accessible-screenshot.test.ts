@@ -91,6 +91,33 @@ vi.mock("./videos", () => ({
 vi.mock("./focus", () => ({ blurActiveElement: mockBlurActiveElement }));
 vi.mock("./hover", () => ({ clearHover: mockClearHover }));
 
+// The additional checks are exercised for real in the browser suite
+// (tests/a11y-checks); here they are mocked so only the wiring is tested.
+const {
+  mockCollectAccessibleNameFindings,
+  mockCollectFocusStateContrastFindings,
+  mockCollectKeyboardTrapFindings,
+  mockAssertCheckFindings,
+} = vi.hoisted(() => ({
+  mockCollectAccessibleNameFindings: vi.fn(async () => []),
+  mockCollectFocusStateContrastFindings: vi.fn(),
+  mockCollectKeyboardTrapFindings: vi.fn(),
+  mockAssertCheckFindings: vi.fn(),
+}));
+vi.mock("./accessible-names", () => ({
+  collectAccessibleNameFindings: mockCollectAccessibleNameFindings,
+}));
+vi.mock("./focus-state-contrast", () => ({
+  collectFocusStateContrastFindings: mockCollectFocusStateContrastFindings,
+}));
+vi.mock("./keyboard-traps", () => ({
+  collectKeyboardTrapFindings: mockCollectKeyboardTrapFindings,
+}));
+vi.mock("./internal/a11y-check-findings", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assertCheckFindings: mockAssertCheckFindings,
+}));
+
 import {
   checkAccessibility,
   takeAccessibleScreenshot,
@@ -260,7 +287,8 @@ describe("checkAccessibility", () => {
     await checkAccessibility({} as any, testInfo as any);
 
     const accessibilityAnnotations = testInfo.annotations.filter(
-      (a: any) => a.type === "Accessibility",
+      (a: any) =>
+        a.type === "Accessibility" && / scan: /.test(a.description ?? ""),
     );
     expect(accessibilityAnnotations).toHaveLength(2);
     expect(accessibilityAnnotations[0].description).toBe(
@@ -278,7 +306,8 @@ describe("checkAccessibility", () => {
     });
 
     const accessibilityAnnotations = testInfo.annotations.filter(
-      (a: any) => a.type === "Accessibility",
+      (a: any) =>
+        a.type === "Accessibility" && / scan: /.test(a.description ?? ""),
     );
     expect(accessibilityAnnotations).toHaveLength(1);
     expect(accessibilityAnnotations[0].description).toContain("WCAG scan");
@@ -425,6 +454,291 @@ describe("checkAccessibility", () => {
     });
 
     expect(mockPage.screenshot).not.toHaveBeenCalled();
+  });
+});
+
+describe("checkAccessibility additional checks", () => {
+  const nameFinding = {
+    rule: "duplicate-link-name",
+    targets: ["footer a"],
+    description: 'Links named "Read more" go to different URLs',
+  };
+  const focusFinding = {
+    rule: "focus-state-color-contrast",
+    targets: ["nav a"],
+    description: "Text colour contrast is 1.9:1 when focused",
+  };
+  const keyboardFinding = {
+    rule: "keyboard-trap",
+    targets: ["#editor"],
+    description:
+      "Keyboard trap: pressing Tab, focus cannot move past this element",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAnalyze.mockResolvedValue(makeAxeResults());
+    mockCollectAccessibleNameFindings.mockResolvedValue([nameFinding]);
+    mockCollectFocusStateContrastFindings.mockResolvedValue([focusFinding]);
+    mockCollectKeyboardTrapFindings.mockResolvedValue([keyboardFinding]);
+    mockAssertCheckFindings.mockResolvedValue(undefined);
+  });
+
+  it("runs the accessible names check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectAccessibleNameFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+    });
+  });
+
+  it("reports accessible names findings as warnings, never through the baseline", async () => {
+    const testInfo = makeTestInfo();
+    await checkAccessibility({} as any, testInfo as any, {
+      focusStates: false,
+      keyboardTraps: false,
+    });
+
+    expect(mockAssertCheckFindings).not.toHaveBeenCalled();
+    expect(testInfo.annotations).toContainEqual({
+      type: "Accessibility warning",
+      description: `Accessible names check: ${nameFinding.description} Links: ${nameFinding.targets.join(", ")}. This is a warning and does not fail the test.`,
+    });
+  });
+
+  it("skips the accessible names check when accessibleNames is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      accessibleNames: false,
+      focusStates: false,
+      keyboardTraps: false,
+    });
+
+    expect(mockCollectAccessibleNameFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings).not.toHaveBeenCalled();
+  });
+
+  it("runs the focus states check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectFocusStateContrastFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+    });
+    expect(mockAssertCheckFindings).toHaveBeenCalledWith(
+      testInfo,
+      "focus-states",
+      "Focus states check",
+      [focusFinding],
+      undefined,
+      expect.any(Set),
+    );
+  });
+
+  it("skips the focus states check when focusStates is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      focusStates: false,
+      keyboardTraps: false,
+    });
+
+    expect(mockCollectFocusStateContrastFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings).not.toHaveBeenCalled();
+  });
+
+  it("runs the keyboard trap check by default with the shared exclude", async () => {
+    const page = {};
+    const testInfo = makeTestInfo();
+    await checkAccessibility(page as any, testInfo as any, {
+      exclude: [".skip"],
+      wcagExclude: [".wcag-only"],
+    });
+
+    expect(mockCollectKeyboardTrapFindings).toHaveBeenCalledWith(page, {
+      exclude: [".skip"],
+      keyboardTrapIframeExclude: [],
+      onWarning: expect.any(Function),
+    });
+    expect(mockAssertCheckFindings).toHaveBeenCalledWith(
+      testInfo,
+      "keyboard",
+      "Keyboard trap check",
+      [keyboardFinding],
+      undefined,
+      expect.any(Set),
+    );
+  });
+
+  it("passes keyboardTrapIframeExclude to the keyboard trap check", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
+
+    expect(mockCollectKeyboardTrapFindings.mock.calls[0][1]).toMatchObject({
+      keyboardTrapIframeExclude: ["iframe.embed"],
+    });
+  });
+
+  it("adds keyboard trap check warnings as annotations", async () => {
+    mockCollectKeyboardTrapFindings.mockImplementation(
+      async (_page, options) => {
+        options.onWarning("the Tab walk could not be judged");
+        return [];
+      },
+    );
+    const testInfo = makeTestInfo();
+
+    await checkAccessibility({} as any, testInfo as any);
+
+    expect(testInfo.annotations).toContainEqual({
+      type: "Accessibility warning",
+      description: "Keyboard trap check: the Tab walk could not be judged",
+    });
+  });
+
+  it("skips the keyboard trap check when keyboardTraps is false", async () => {
+    await checkAccessibility({} as any, makeTestInfo() as any, {
+      keyboardTraps: false,
+    });
+
+    expect(mockCollectKeyboardTrapFindings).not.toHaveBeenCalled();
+    expect(mockAssertCheckFindings.mock.calls.map((call) => call[1])).toEqual([
+      "focus-states",
+    ]);
+  });
+
+  it("runs names, focus states, then keyboard traps, before the hard WCAG assertion can fail", async () => {
+    const order: string[] = [];
+    mockCollectAccessibleNameFindings.mockImplementation(async () => {
+      order.push("names");
+      return [];
+    });
+    mockAssertCheckFindings.mockImplementation(async (_testInfo, kind) => {
+      order.push(kind);
+    });
+    mockExpectHard.mockReturnValueOnce({
+      toMatchSnapshot: vi.fn(() => {
+        order.push("wcag");
+        throw new Error("WCAG violations");
+      }),
+    } as any);
+
+    await expect(
+      checkAccessibility({} as any, makeTestInfo() as any),
+    ).rejects.toThrow("WCAG violations");
+
+    expect(order).toEqual(["names", "focus-states", "keyboard", "wcag"]);
+  });
+
+  it("does not let a shared baseline entry match accessible names warnings", async () => {
+    // Names findings are warnings, so a baseline entry for one is stale.
+    const actual = await vi.importActual<
+      typeof import("./internal/a11y-check-findings")
+    >("./internal/a11y-check-findings");
+    mockAssertCheckFindings.mockImplementation(actual.assertCheckFindings);
+    mockCollectFocusStateContrastFindings.mockResolvedValue([]);
+    mockCollectKeyboardTrapFindings.mockResolvedValue([]);
+    const testInfo = makeTestInfo();
+    await checkAccessibility({} as any, testInfo as any, {
+      baseline: [
+        {
+          rule: "duplicate-link-name",
+          targets: ["footer a"],
+          reason: "Known teaser links",
+          willBeFixedIn: "PROJ-1",
+        },
+      ],
+    });
+
+    expect(
+      testInfo.annotations
+        .filter((a) => a.type === "Stale a11y baseline entry")
+        .map((a) => a.description),
+    ).toEqual(["duplicate-link-name on footer a — no longer detected"]);
+  });
+
+  it("fails softly, naming the check, when a check throws, and runs the rest", async () => {
+    const toBe = vi.fn();
+    mockExpectSoft.mockReturnValueOnce({ toBe } as any);
+    mockCollectFocusStateContrastFindings.mockRejectedValue(
+      new Error("page script threw"),
+    );
+    await checkAccessibility(
+      { isClosed: () => false } as any,
+      makeTestInfo() as any,
+      { bestPracticeMode: "off" },
+    );
+
+    expect(mockExpectSoft).toHaveBeenCalledWith(
+      null,
+      "Focus states check could not run: page script threw",
+    );
+    expect(toBe).toHaveBeenCalledWith("check completed");
+    expect(mockCollectKeyboardTrapFindings).toHaveBeenCalled();
+    expect(mockAssertCheckFindings.mock.calls.map((call) => call[1])).toEqual([
+      "keyboard",
+    ]);
+  });
+
+  it("rethrows a check's error once the page has closed", async () => {
+    mockCollectKeyboardTrapFindings.mockRejectedValue(
+      new Error("Target page has been closed"),
+    );
+    await expect(
+      checkAccessibility(
+        { isClosed: () => true } as any,
+        makeTestInfo() as any,
+      ),
+    ).rejects.toThrow("Target page has been closed");
+  });
+
+  it("does not report baseline entries for checks that did not run as stale", async () => {
+    const testInfo = makeTestInfo();
+    await checkAccessibility({} as any, testInfo as any, {
+      bestPracticeMode: "off",
+      focusStates: false,
+      keyboardTraps: false,
+      baseline: [
+        {
+          rule: "focus-state-color-contrast",
+          targets: ["nav a"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-1",
+        },
+        {
+          rule: "keyboard-trap",
+          targets: ["#widget"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-2",
+        },
+        {
+          // Best-practice only, so the scan that matches it is off.
+          rule: "region",
+          targets: ["main"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-3",
+        },
+        {
+          rule: "image-alt",
+          targets: ["img"],
+          reason: "Known",
+          willBeFixedIn: "PROJ-4",
+        },
+      ],
+    });
+
+    expect(
+      testInfo.annotations
+        .filter((a) => a.type === "Stale a11y baseline entry")
+        .map((a) => a.description),
+    ).toEqual(["image-alt on img — no longer detected"]);
   });
 });
 
