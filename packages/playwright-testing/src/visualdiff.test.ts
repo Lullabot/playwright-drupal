@@ -66,6 +66,7 @@ async function runDefaultTestFunction(
   group: VisualDiffGroup,
   config?: VisualDiffUrlConfig,
   preset?: Parameters<typeof defaultTestFunction>[3],
+  testInfoOverrides?: Record<string, unknown>,
 ) {
   const fn = defaultTestFunction(testCase, group, config, preset);
   const mockLocator = vi.fn((selector: string) => ({ _selector: selector }));
@@ -78,6 +79,7 @@ async function runDefaultTestFunction(
   };
   const mockTestInfo = {
     annotations: [],
+    ...testInfoOverrides,
   };
   await fn({ page: mockPage, context: mockContext }, mockTestInfo);
   return { mockPage, mockTestInfo };
@@ -510,6 +512,49 @@ describe("VisualDiffTestCases.describe skip semantics", () => {
       expect.any(Function),
     );
     expect(mockTest).toHaveBeenCalledWith("Test: /test", expect.any(Function));
+  });
+
+  it("registers groups, cases, and skips with a given test type", () => {
+    const customDescribe = vi.fn((_name: string, callback: () => void) =>
+      callback(),
+    );
+    const customSkip = vi.fn();
+    const customTest = Object.assign(vi.fn(), {
+      describe: customDescribe,
+      skip: customSkip,
+    });
+    const config = makeConfig({
+      groups: [
+        makeGroup({
+          name: "Active group",
+          testCases: [
+            makeTestCase(),
+            makeTestCase({
+              name: "Skipped case",
+              skip: { reason: "Flaky", willBeFixedIn: "PROJ-13" },
+            }),
+          ],
+        }),
+      ],
+    });
+
+    defineVisualDiffConfig(config, undefined, customTest as any).describe();
+
+    expect(customDescribe).toHaveBeenCalledWith(
+      "Active group",
+      expect.any(Function),
+    );
+    expect(customTest).toHaveBeenCalledWith(
+      "Test: /test",
+      expect.any(Function),
+    );
+    expect(customSkip).toHaveBeenCalledWith(
+      "Skipped case: Flaky <PROJ-13>",
+      expect.any(Function),
+    );
+    expect(mockTest).not.toHaveBeenCalled();
+    expect(mockDescribe).not.toHaveBeenCalled();
+    expect(mockSkip).not.toHaveBeenCalled();
   });
 });
 

@@ -43,6 +43,20 @@ Masks, accessibility baselines, mocks, real interaction states, Chromium
 pseudo-states, and custom test functions work as described in the generic
 guide. Existing Drupal imports do not need to change.
 
+Generated tests are registered with `@playwright/test`'s own `test`, so they
+run against the site's existing database. To run each one in its own copy of
+the test site, as tests written with this package's `test` do, pass that `test`
+as the second argument:
+
+```typescript
+import { defineVisualDiffConfig, test } from '@packages/playwright-drupal';
+
+export const config = defineVisualDiffConfig(
+  { name: 'Drupal visual comparisons', groups: [/* … */] },
+  test,
+);
+```
+
 Masked elements are covered with an overlay box, pink `#FF00FF` by default:
 
 ![Rendered Umami home page with a bright pink #FF00FF mask overlay box covering the site branding element](../images/visual-diff-mask-overlay.webp)

@@ -34,11 +34,18 @@ export interface VisualDiffPreset {
       ) => ScreenshotOptions | Promise<ScreenshotOptions>);
 }
 
+/**
+ * The `test` function visual diff tests are registered with. A test extended
+ * with fixtures, such as one that gives each test its own site, also fits.
+ */
+export type VisualDiffTestType = typeof test;
+
 export function defineVisualDiffConfig(
   cases: VisualDiffUrlConfig,
   preset?: VisualDiffPreset,
+  testType?: VisualDiffTestType,
 ) {
-  return new VisualDiffTestCases(cases, preset);
+  return new VisualDiffTestCases(cases, preset, testType);
 }
 
 export function defaultTestFunction(
@@ -220,15 +227,24 @@ export class VisualDiffTestCases {
    */
   private config: VisualDiffUrlConfig;
   private preset?: VisualDiffPreset;
+  private testType: VisualDiffTestType;
 
   /**
    * Construct a new set of VisualDiffTestCases
    *
    * @param config The config that has been imported via "import ..."
+   * @param preset Screenshot defaults applied to every test case.
+   * @param testType The `test` to register tests with. Defaults to
+   *   `@playwright/test`'s own.
    */
-  constructor(config: VisualDiffUrlConfig, preset?: VisualDiffPreset) {
+  constructor(
+    config: VisualDiffUrlConfig,
+    preset?: VisualDiffPreset,
+    testType: VisualDiffTestType = test,
+  ) {
     this.config = config;
     this.preset = preset;
+    this.testType = testType;
   }
 
   /**
@@ -245,6 +261,8 @@ export class VisualDiffTestCases {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Preserve the existing public callback signature.
     ) => Function | void,
   ) {
+    const test = this.testType;
+
     // Handle skipping of test cases, either based on a simple boolean or a callback.
     function shouldSkip(testCase: BaseVisualDiff): boolean {
       return (
