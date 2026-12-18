@@ -75,22 +75,19 @@ DOCKERFILE
 
   echo "--- ddev start" >&3
   ddev start >&3 2>&3
-  # Pin Drupal core to the 11.3.x line. Drupal 11.4.0 (2026-07-01) moved
-  # Drupal\Core\Recipe\RecipeCommand to Drupal\Core\Recipe\Command\RecipeCommand
-  # and renamed the CLI command from `recipe` to `recipe:apply`. Drush still gates
-  # `drush recipe` on the old class name in ServiceManager::instantiateDrupalCoreBootstrappedCommands(),
-  # so on 11.4 the command is silently dropped and recipe.spec.ts fails with
-  # "Command recipe is not defined". No fixed Drush release exists yet (13.7.4 and
-  # the 13.x/14.x tips are all affected), so pin core until Drush supports the
-  # Drupal 11.4 recipe command. Create from the 11.3 project template so every
-  # core-* constraint stays ^11.3, letting `require --update-with-all-dependencies`
-  # resolve the whole graph down to 11.3.x without conflicts.
-  # Refs: https://www.drupal.org/node/3453474
-  #       https://github.com/drush-ops/drush/blob/13.x/src/Runtime/ServiceManager.php
-  echo "--- ddev composer create-project drupal/recommended-project (pinned to 11.3.x)" >&3
-  ddev composer create-project 'drupal/recommended-project:~11.3.0' >&3 2>&3
-  echo "--- ddev composer require drush/drush + pin drupal/core-recommended to 11.3.x" >&3
-  ddev composer require drush/drush 'drupal/core-recommended:~11.3.0' --update-with-all-dependencies >&3 2>&3
+  # Use Drupal 11, at least 11.4.15. Composer refuses core releases affected by
+  # a security advisory, and SA-CORE-2026-020 affects every 11.x before 11.4.15,
+  # including the whole unsupported 11.3 line.
+  # Drupal 11.4 moved the recipe command to
+  # Drupal\Core\Recipe\Command\RecipeCommand, named `recipe:apply` with a
+  # `recipe` alias. Drush registers it from 13.7.5, so require at least that,
+  # or recipe.spec.ts fails with "Command recipe is not defined".
+  # Refs: https://www.drupal.org/sa-core-2026-020
+  #       https://github.com/drush-ops/drush/pull/6591
+  echo "--- ddev composer create-project drupal/recommended-project (Drupal 11, >= 11.4.15)" >&3
+  ddev composer create-project 'drupal/recommended-project:^11.4.15' >&3 2>&3
+  echo "--- ddev composer require drush/drush (>= 13.7.5) + drupal/core-recommended (Drupal 11, >= 11.4.15)" >&3
+  ddev composer require 'drush/drush:^13.7.5' 'drupal/core-recommended:^11.4.15' --update-with-all-dependencies >&3 2>&3
 
   # If using a non-default docroot, rewrite composer.json and rename the
   # web directory so DDEV and Drupal use the custom docroot.

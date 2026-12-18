@@ -226,6 +226,52 @@ Supported pseudo-classes are `active`, `focus`, `focus-visible`,
 `focus-within`, `hover`, and `target`. These states are CSS-only; they do not
 update DOM focus or accessibility state.
 
+### Check the real tab order
+
+Forcing `:focus-visible` can draw a focus ring on a button with `tabindex="-1"`.
+Such a button is skipped by sequential keyboard navigation. Pair a focus-ring
+screenshot with an assertion that pressing Tab actually reaches the button.
+The example below presses Tab until Save has focus, so it works on pages with
+a skip link or other controls before Save:
+
+```typescript
+import { expect, test } from '@playwright/test';
+import { forcePseudoState } from '@lullabot/playwright-testing';
+
+test('Save shows a focus ring and is reachable by Tab', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Forcing pseudo-states requires CDP');
+  await page.goto('/settings');
+  const save = page.locator('#save');
+
+  const clear = await forcePseudoState(page, '#save', ['focus-visible']);
+  try {
+    // Pad the capture: an element screenshot is cropped to the element's
+    // box, which leaves out a focus outline drawn around it.
+    await save.scrollIntoViewIfNeeded();
+    const box = await save.boundingBox();
+    if (!box) throw new Error('Save is not visible');
+    await expect(page).toHaveScreenshot('save-focused.png', {
+      clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 },
+    });
+  } finally {
+    await clear();
+  }
+
+  // Press Tab until Save has focus, giving up after maxPresses.
+  const maxPresses = 200;
+  let reached = false;
+  for (let i = 0; i < maxPresses && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await save.evaluate((el) => el === document.activeElement);
+  }
+  expect(reached, 'Save should be reachable with Tab').toBe(true);
+});
+```
+
+`maxPresses` only needs to exceed the number of Tab stops before Save. Drupal
+edit forms with the toolbar and many fields can have well over 100, so raise
+it if the assertion fails on a long form where Save is reachable.
+
 ## Customize generated tests
 
 Pass a factory to `describe()` when a case needs extra setup. Calling
