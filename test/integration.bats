@@ -419,6 +419,32 @@ EOF
   fi
 }
 
+@test "setup: write keep-caches test" {
+  write_keep_caches_test
+}
+
+@test "keep caches: run tests with PLAYWRIGHT_KEEP_CACHES=1" {
+  run_keep_caches_test
+}
+
+@test "keep caches: tests exit with code 0" {
+  local exit_code
+  exit_code="$(cat "$BATS_FILE_TMPDIR/keep_caches_exit_code")"
+  if [ "$exit_code" -ne 0 ]; then
+    echo "Keep-caches Playwright run exited with code $exit_code. Output:" >&2
+    cat "$BATS_FILE_TMPDIR/keep_caches_output.txt" >&2
+    return 1
+  fi
+}
+
+@test "keep caches: output shows no failures" {
+  if grep -q "failed" "$BATS_FILE_TMPDIR/keep_caches_output.txt"; then
+    echo "Found 'failed' in keep-caches output:" >&2
+    cat "$BATS_FILE_TMPDIR/keep_caches_output.txt" >&2
+    return 1
+  fi
+}
+
 @test "verbose: default run does not print drush output inline" {
   # In the default (non-verbose) run, drush command output should be captured
   # as attachments, not printed to the console. The "login helper works" test
