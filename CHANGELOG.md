@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.3.1](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.3.0...playwright-drupal-2.3.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* address review of the user agent script ([b30ea5f](https://github.com/Lullabot/playwright-drupal/commit/b30ea5fb87524a84df980afe9e2d68bb59c28e91))
+
+
+### Documentation
+
+* fix and relocate the tab order example ([657344c](https://github.com/Lullabot/playwright-drupal/commit/657344c8fe425dd3f33e1601ed45e5fcb3b04a39))
+* verify keyboard reachability after forcing focus styles ([f87b02b](https://github.com/Lullabot/playwright-drupal/commit/f87b02bb2acfe61491a2a8180cd963b699c51b72))
+* verify keyboard reachability alongside forced focus styles ([#484](https://github.com/Lullabot/playwright-drupal/issues/484)) ([b4d5301](https://github.com/Lullabot/playwright-drupal/commit/b4d5301f9875aa7045e4e5981a4e063b7f5c14d6))
+
+
+### Performance Improvements
+
+* generate one user agent per test without drush ([de35d62](https://github.com/Lullabot/playwright-drupal/commit/de35d62a20757c9de0e93d402459b3bc7da6477b))
+* generate one user agent per test without drush ([#493](https://github.com/Lullabot/playwright-drupal/issues/493)) ([ad7fea3](https://github.com/Lullabot/playwright-drupal/commit/ad7fea3e56f85f304aa6149218b60bc76bf983d4))
+
 ## [2.3.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.2.0...playwright-drupal-2.3.0) (2026-12-07)
 
 
