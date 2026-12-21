@@ -709,7 +709,13 @@ export async function takeAccessibleScreenshot(
     await waitForVideos(page, stabilization?.videos);
 
     if (beforeScreenshot) {
+      // The hover shield would intercept clicks and hovers in the callback.
+      await removeHoverShield?.();
+      removeHoverShield = undefined;
       await beforeScreenshot(page);
+      if (screenshotOptions.clearHover !== false) {
+        removeHoverShield = await clearHover(page);
+      }
     }
 
     if (scrollLocator) {

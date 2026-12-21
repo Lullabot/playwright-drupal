@@ -48,7 +48,7 @@ Standard `toHaveScreenshot()` options are supported, plus:
 | Field | Default | Purpose |
 | --- | --- | --- |
 | `name` | `undefined` | Screenshot file name (or path segments), passed to `toHaveScreenshot()`. |
-| `beforeScreenshot` | `undefined` | `async (page) => void` to run after the readiness waits, before capture. |
+| `beforeScreenshot` | `undefined` | `async (page) => void` to run after the readiness waits, before capture. It can click and hover: the hover shield is lifted while it runs. |
 | `clipLocator` | `undefined` | Derive an integer CSS-pixel page clip from a locator after readiness and scrolling. |
 | `blur` | `true` | Blur the current active element before settling. |
 | `clearHover` | `true` | Clear stray pointer state before settling. |
