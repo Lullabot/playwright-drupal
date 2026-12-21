@@ -59,6 +59,20 @@ vars:
           exit 0
         fi
       done
+  # Runs Drush against a test site. Used by playwright:prepare with
+  # PLAYWRIGHT_KEEP_CACHES=1 to rebuild a test site's router. See
+  # bin/drush-playwright.
+  DRUSH_PLAYWRIGHT:
+    sh: |
+      for candidate in \
+        "{{ .TASKFILE_DIR }}/../bin/drush-playwright" \
+        "test/playwright/node_modules/@lullabot/playwright-drupal/bin/drush-playwright" \
+        "node_modules/@lullabot/playwright-drupal/bin/drush-playwright"; do
+        if [ -x "$candidate" ]; then
+          printf '%s' "$candidate"
+          exit 0
+        fi
+      done
 tasks:
   run:
     desc: "Runs playwright functional tests."
@@ -110,6 +124,11 @@ tasks:
         # This environment variable tells Drupal to alter the database settings
         # in settings.php.
         export PLAYWRIGHT_SETUP=1
+
+        # CSS and JS aggregates that test sites share with
+        # PLAYWRIGHT_KEEP_CACHES=1. They were built from the previous install.
+        rm -rf "{{ .DOCROOT }}/sites/simpletest/assets"
+
         set +e
         task --dry playwright:install:hook 2>/dev/null 1>/dev/null
         if [[ $? -eq 200 ]]; then
@@ -194,6 +213,16 @@ tasks:
         cp -a "{{ .DOCROOT }}/{{ .PLAYWRIGHT_SITE_PATH }}/"*.php "{{ .DOCROOT }}/sites/simpletest/{{ shellQuote .test_id }}/"
         cp -a "{{ .DOCROOT }}/{{ .PLAYWRIGHT_SITE_PATH }}/"*.yml "{{ .DOCROOT }}/sites/simpletest/{{ shellQuote .test_id }}/"
 
+        # With PLAYWRIGHT_KEEP_CACHES=1, the test site keeps the warm caches
+        # copied with the base database instead of clearing them. The marker
+        # tells settings.playwright.php, which can't see this environment, and
+        # records the site path the base site was installed from.
+        KEEP_CACHES=""
+        if [[ "${PLAYWRIGHT_KEEP_CACHES:-}" == "1" ]]; then
+          KEEP_CACHES=1
+          printf '%s' {{ shellQuote .PLAYWRIGHT_SITE_PATH }} > "{{ .DOCROOT }}/sites/simpletest/{{ shellQuote .test_id }}/.playwright-keep-caches"
+        fi
+
         # Copy the database while holding an exclusive lock. Multiple test
         # workers run prepare concurrently, and the Drush fallback below
         # writes to the base database (cache tables). Without serialization,
@@ -214,12 +243,41 @@ tasks:
         fi
         echo "PLAYWRIGHT_UA=$UA"
 
-        # Make sure we can load a page before running any tests.
-        # These steps are slow, adding a second or more to each test preparation
-        # step. However, these steps would also be run on a first page load by a
-        # test, so we may as well add this early check to make sure the test
-        # site is working.
-        curl -s -k -b "SIMPLETEST_USER_AGENT=$UA" "$DDEV_PRIMARY_URL/core/rebuild.php" > /dev/null
+        # Runs the project's playwright:prepare:hook task, if it has one.
+        run_prepare_hook() {
+          set +e
+          task --dry playwright:prepare:hook 2>/dev/null 1>/dev/null
+          if [[ $? -ne 200 ]]; then
+            set -e
+            task playwright:prepare:hook test_id={{ shellQuote .test_id }}
+          fi
+          set -e
+        }
+
+        if [[ -n $KEEP_CACHES ]]; then
+          # Run the hook before the first request, so what it prepares, such
+          # as caches it copies in, is in place for that request.
+          run_prepare_hook
+
+          # The copied router has the base site's paths for files served
+          # through Drupal, such as image style derivatives and CSS and JS
+          # aggregates. Rebuild only the router: unlike rebuild.php, this
+          # keeps the container and every other cache warm.
+          DRUSH_PLAYWRIGHT={{ shellQuote .DRUSH_PLAYWRIGHT }}
+          if [[ -z $DRUSH_PLAYWRIGHT ]]; then
+            echo "PLAYWRIGHT_KEEP_CACHES=1 needs bin/drush-playwright, which was not found." >&2
+            exit 1
+          fi
+          env -u PLAYWRIGHT_SETUP "$DRUSH_PLAYWRIGHT" {{ shellQuote .test_id }} ev '\Drupal::service("router.builder")->rebuild();' > /dev/null
+        else
+          # Clear every cache copied with the base database, including its
+          # router, which has the base site's file paths.
+          curl -s -k -b "SIMPLETEST_USER_AGENT=$UA" "$DDEV_PRIMARY_URL/core/rebuild.php" > /dev/null
+        fi
+
+        # Make sure we can load a page before running any tests. This first
+        # page load would otherwise happen in the test itself, so we may as
+        # well check here that the test site is working.
         HEALTH_CHECK={{ shellQuote .HEALTH_CHECK }}
         if [[ -n $HEALTH_CHECK ]]; then
           "$HEALTH_CHECK" "$DDEV_PRIMARY_URL" "$UA" {{ shellQuote .test_id }} || exit 1
@@ -227,11 +285,8 @@ tasks:
           echo "playwright-health-check was not found, so the test site {{ shellQuote .test_id }} was not checked before running tests." >&2
         fi
 
-        set +e
-        task --dry playwright:prepare:hook 2>/dev/null 1>/dev/null
-        if [[ $? -ne 200 ]]; then
-          set -e
-          task playwright:prepare:hook test_id={{ shellQuote .test_id }}
+        if [[ -z $KEEP_CACHES ]]; then
+          run_prepare_hook
         fi
 
   ua:
