@@ -1,0 +1,59 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * @file
+ * Prints the SIMPLETEST_USER_AGENT cookie value for a test site.
+ *
+ * Usage: playwright-ua <drupal_root> <test_id>
+ *
+ * <drupal_root> is the directory holding core/ and autoload.php, as the
+ * Taskfile's DOCROOT resolves it.
+ *
+ * drupal_generate_test_ua() needs only the autoloader and bootstrap.inc, so
+ * this avoids a full Drush bootstrap. Booting Drupal here would also touch
+ * the base SQLite database, which every test worker shares.
+ *
+ * Each call writes a new private key to sites/simpletest/<id>/.htkey, which
+ * invalidates any user agent generated before it for the same test. Generate
+ * one user agent per test and use it everywhere.
+ *
+ * Colons are URL-escaped so the value can be used directly as a cookie.
+ */
+
+$drupal_root = rtrim($argv[1] ?? '', '/');
+$test_id = $argv[2] ?? '';
+if ($drupal_root === '' || !preg_match('/^\d+$/', $test_id)) {
+  fwrite(STDERR, "Usage: playwright-ua <drupal_root> <test_id>\n");
+  exit(1);
+}
+
+$bootstrap_path = "$drupal_root/core/includes/bootstrap.inc";
+if (!file_exists($bootstrap_path)) {
+  fwrite(STDERR, "bootstrap.inc not found at $bootstrap_path.\n");
+  exit(1);
+}
+
+$site_dir = "$drupal_root/sites/simpletest/$test_id";
+if (!is_dir($site_dir)) {
+  fwrite(STDERR, "$site_dir does not exist. Run playwright:prepare first.\n");
+  exit(1);
+}
+
+// The scaffolded autoload.php follows Composer's vendor-dir.
+require_once "$drupal_root/autoload.php";
+// Defines DRUPAL_ROOT from its own location.
+require_once $bootstrap_path;
+
+// drupal_generate_test_ua() reads this to decide whether to reuse an existing
+// key. We are not inside a test request, so always generate a new one.
+if (!defined('DRUPAL_TEST_IN_CHILD_SITE')) {
+  define('DRUPAL_TEST_IN_CHILD_SITE', FALSE);
+}
+
+$ua = drupal_generate_test_ua("test$test_id");
+if (!is_string($ua)) {
+  fwrite(STDERR, "Could not write the private key to $site_dir/.htkey.\n");
+  exit(1);
+}
+echo str_replace(':', '%3A', $ua);

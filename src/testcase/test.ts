@@ -58,15 +58,18 @@ export interface A11yFixture {
  *
  * Rejects if the process fails to spawn (the `'error'` event, e.g. ENOENT when
  * `task` is not on PATH) or exits with a non-zero/null code. Without the
- * `'error'` listener a spawn failure never emits `'exit'`, so the test would
+ * `'error'` listener a spawn failure never emits `'close'`, so the test would
  * hang until Playwright's timeout instead of failing fast.
+ *
+ * Waits for `'close'` rather than `'exit'`: stdout may still be open at
+ * `'exit'`, and the fixture parses the user agent from prepare's output.
  */
 export function waitForPrepare(
   install: child_process.ChildProcess,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     install.on("error", reject);
-    install.on("exit", (code) => {
+    install.on("close", (code) => {
       if (code === null || code > 0) {
         reject(new Error("Task errored with exit code " + code));
         return;
@@ -89,6 +92,16 @@ export function waitForCleanup(
     cleanup.on("error", () => resolve());
     cleanup.on("exit", () => resolve());
   });
+}
+
+/**
+ * Find the user agent that `playwright:prepare` printed.
+ *
+ * Task may prefix each line with the task name (`output: prefixed`), so the
+ * marker is matched anywhere in a line.
+ */
+export function parsePrepareUserAgent(output: string): string | undefined {
+  return output.match(/PLAYWRIGHT_UA=(\S+)/)?.[1];
 }
 
 /**
@@ -120,13 +133,20 @@ const testBase = base_test.extend<DrupalTestOptions>({
 
     // Copy the base database to a new one.
     const install = task("playwright:prepare test_id=" + id);
+    let prepareOutput = "";
+    install.stdout?.on("data", (data) => {
+      prepareOutput += data.toString();
+    });
 
     // Wait for the installation to complete.
     await waitForPrepare(install);
 
     // After installation, set the right cookie in the browser so tests are
-    // routed correctly.
-    const ua = taskSync("-o group playwright:ua test_id=" + id).toString();
+    // routed correctly. Use the user agent prepare printed: generating
+    // another would invalidate the one prepare used for its health check.
+    const ua =
+      parsePrepareUserAgent(prepareOutput) ??
+      taskSync("-o group playwright:ua test_id=" + id).toString();
 
     if (typeof process.env.DDEV_HOSTNAME !== "undefined") {
       await context.addCookies([
