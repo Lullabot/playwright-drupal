@@ -43,14 +43,18 @@ includes:
     taskfile: tasks/playwright.yml
 EOF
 
+  # Commands that record their calls, in order, to $CALLS.
+  CALLS="$BATS_TEST_TMPDIR/calls"
+  export CALLS
+  : >"$CALLS"
   printf '#!/bin/sh\necho "simpletest:ua:test"\n' >"$STUBS/drush"
-  printf '#!/bin/sh\nexit 0\n' >"$STUBS/curl"
+  printf '#!/bin/sh\necho "curl $*" >>"$CALLS"\n' >"$STUBS/curl"
   chmod +x "$STUBS/drush" "$STUBS/curl"
   export PATH="$STUBS:$PATH"
   export DDEV_PRIMARY_URL="https://example.ddev.site"
 
   # Inherited state would make results depend on the calling shell.
-  unset PLAYWRIGHT_SITE_PATH
+  unset PLAYWRIGHT_SITE_PATH PLAYWRIGHT_KEEP_CACHES
 }
 
 # Create a site directory with a settings.php and services.yml whose contents
@@ -167,4 +171,78 @@ EOF
   run prepare
   [ "$status" -eq 0 ]
   [[ "$output" == *"PLAYWRIGHT_UA=script-ua-web-123"* ]]
+}
+
+# Give the project a playwright:prepare:hook task that records its call.
+add_prepare_hook() {
+  cat >>"$PROJECT/Taskfile.yml" <<'YAML'
+tasks:
+  playwright:prepare:hook:
+    cmds:
+      - echo "hook {{.test_id}}" >>"$CALLS"
+YAML
+}
+
+# Stub bin/drush-playwright next to the copied taskfile, recording its
+# arguments and whether PLAYWRIGHT_SETUP reached it.
+add_drush_playwright() {
+  mkdir -p "$PROJECT/bin"
+  printf '#!/bin/sh\necho "drush-playwright $* setup=${PLAYWRIGHT_SETUP:-unset}" >>"$CALLS"\n' >"$PROJECT/bin/drush-playwright"
+  chmod +x "$PROJECT/bin/drush-playwright"
+}
+
+@test "prepare: by default, rebuilds every cache, then runs the hook after the first request" {
+  make_site web/sites/default
+  add_prepare_hook
+  add_drush_playwright
+
+  run prepare
+  [ "$status" -eq 0 ]
+
+  [ ! -e "$PROJECT/web/sites/simpletest/123/.playwright-keep-caches" ]
+  [ "$(sed -n 1p "$CALLS")" = "curl -s -k -b SIMPLETEST_USER_AGENT=simpletest%3Aua%3Atest https://example.ddev.site/core/rebuild.php" ]
+  [ "$(sed -n 2p "$CALLS")" = "hook 123" ]
+  ! grep -q drush-playwright "$CALLS"
+}
+
+@test "prepare: PLAYWRIGHT_KEEP_CACHES=1 runs the hook, then rebuilds only the router" {
+  make_site web/sites/default
+  add_prepare_hook
+  add_drush_playwright
+
+  PLAYWRIGHT_KEEP_CACHES=1 run prepare
+  [ "$status" -eq 0 ]
+
+  [ "$(cat "$PROJECT/web/sites/simpletest/123/.playwright-keep-caches")" = "sites/default" ]
+  [ "$(sed -n 1p "$CALLS")" = "hook 123" ]
+  # PLAYWRIGHT_SETUP would point Drush at the base database.
+  [[ "$(sed -n 2p "$CALLS")" == 'drush-playwright 123 ev \Drupal::service("router.builder")->rebuild(); setup=unset' ]]
+  ! grep -q rebuild.php "$CALLS"
+}
+
+@test "prepare: the keep-caches marker records PLAYWRIGHT_SITE_PATH" {
+  make_site web/sites/example.com
+  add_drush_playwright
+
+  PLAYWRIGHT_KEEP_CACHES=1 PLAYWRIGHT_SITE_PATH=sites/example.com run prepare
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PROJECT/web/sites/simpletest/123/.playwright-keep-caches")" = "sites/example.com" ]
+}
+
+@test "prepare: PLAYWRIGHT_KEEP_CACHES=1 fails when drush-playwright is not found" {
+  make_site web/sites/default
+
+  PLAYWRIGHT_KEEP_CACHES=1 run prepare
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs bin/drush-playwright"* ]]
+}
+
+@test "prepare: PLAYWRIGHT_KEEP_CACHES with a value other than 1 is off" {
+  make_site web/sites/default
+  add_drush_playwright
+
+  PLAYWRIGHT_KEEP_CACHES=0 run prepare
+  [ "$status" -eq 0 ]
+  [ ! -e "$PROJECT/web/sites/simpletest/123/.playwright-keep-caches" ]
+  grep -q rebuild.php "$CALLS"
 }
