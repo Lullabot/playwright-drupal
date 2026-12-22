@@ -71,7 +71,7 @@ Awaits `document.fonts.ready` so text is not captured with fallback-font metrics
 |---|---|---|
 | `page` | *(required)* | The Playwright page object. |
 
-Scrolls each visible, connected `<iframe>` into view and waits for its frame URL and `load` state. Operates serially to avoid concurrency bugs; fast enough that parallelism is not worth the complexity.
+Scrolls each visible, connected `<iframe>` into view and waits for its frame URL and `load` state, then scrolls the page back to where it was. Operates serially to avoid concurrency bugs; fast enough that parallelism is not worth the complexity.
 
 ### blurActiveElement()
 
