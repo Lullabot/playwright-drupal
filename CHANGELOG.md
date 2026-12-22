@@ -1,5 +1,39 @@
 # Changelog
 
+## [2.4.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.3.0...playwright-drupal-2.4.0) (2026-12-22)
+
+
+### Features
+
+* **screenshot:** add name, beforeScreenshot, and test options ([#498](https://github.com/Lullabot/playwright-drupal/issues/498)) ([e83dfb0](https://github.com/Lullabot/playwright-drupal/commit/e83dfb0ba1c2cef3e8e3e1846885cdc412dfa1cb))
+
+
+### Bug Fixes
+
+* address review of the user agent script ([b30ea5f](https://github.com/Lullabot/playwright-drupal/commit/b30ea5fb87524a84df980afe9e2d68bb59c28e91))
+* **playwright-testing:** restore the scroll position after waitForFrames() ([#497](https://github.com/Lullabot/playwright-drupal/issues/497)) ([c03e844](https://github.com/Lullabot/playwright-drupal/commit/c03e8443f52dfaac7e286688bcc0aad3b5ce28ea))
+
+
+### Documentation
+
+* fix and relocate the tab order example ([657344c](https://github.com/Lullabot/playwright-drupal/commit/657344c8fe425dd3f33e1601ed45e5fcb3b04a39))
+* verify keyboard reachability after forcing focus styles ([f87b02b](https://github.com/Lullabot/playwright-drupal/commit/f87b02bb2acfe61491a2a8180cd963b699c51b72))
+* verify keyboard reachability alongside forced focus styles ([#484](https://github.com/Lullabot/playwright-drupal/issues/484)) ([b4d5301](https://github.com/Lullabot/playwright-drupal/commit/b4d5301f9875aa7045e4e5981a4e063b7f5c14d6))
+
+
+### Performance Improvements
+
+* add PLAYWRIGHT_KEEP_CACHES to keep warm base caches ([#494](https://github.com/Lullabot/playwright-drupal/issues/494)) ([1ae5214](https://github.com/Lullabot/playwright-drupal/commit/1ae5214708b392a298d8581c94d755624e411c62))
+* generate one user agent per test without drush ([de35d62](https://github.com/Lullabot/playwright-drupal/commit/de35d62a20757c9de0e93d402459b3bc7da6477b))
+* generate one user agent per test without drush ([#493](https://github.com/Lullabot/playwright-drupal/issues/493)) ([ad7fea3](https://github.com/Lullabot/playwright-drupal/commit/ad7fea3e56f85f304aa6149218b60bc76bf983d4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @lullabot/playwright-testing bumped from 2.0.1 to 2.1.0
+
 ## [2.3.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-drupal-2.2.0...playwright-drupal-2.3.0) (2026-12-07)
 
 

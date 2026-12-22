@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.0](https://github.com/Lullabot/playwright-drupal/compare/playwright-testing-2.0.1...playwright-testing-2.1.0) (2026-12-22)
+
+
+### Features
+
+* **screenshot:** add name, beforeScreenshot, and test options ([#498](https://github.com/Lullabot/playwright-drupal/issues/498)) ([e83dfb0](https://github.com/Lullabot/playwright-drupal/commit/e83dfb0ba1c2cef3e8e3e1846885cdc412dfa1cb))
+
+
+### Bug Fixes
+
+* **playwright-testing:** restore the scroll position after waitForFrames() ([#497](https://github.com/Lullabot/playwright-drupal/issues/497)) ([c03e844](https://github.com/Lullabot/playwright-drupal/commit/c03e8443f52dfaac7e286688bcc0aad3b5ce28ea))
+
 ## [2.0.1](https://github.com/Lullabot/playwright-drupal/compare/playwright-testing-2.0.0...playwright-testing-2.0.1) (2026-10-28)
 
 
