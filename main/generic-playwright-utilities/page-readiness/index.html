@@ -1612,7 +1612,7 @@
 </tr>
 </tbody>
 </table>
-<p>Scrolls each visible, connected <code>&lt;iframe&gt;</code> into view and waits for its frame URL and <code>load</code> state. Operates serially to avoid concurrency bugs; fast enough that parallelism is not worth the complexity.</p>
+<p>Scrolls each visible, connected <code>&lt;iframe&gt;</code> into view and waits for its frame URL and <code>load</code> state, then scrolls the page back to where it was. Operates serially to avoid concurrency bugs; fast enough that parallelism is not worth the complexity.</p>
 <h3 id="bluractiveelement">blurActiveElement()</h3>
 <p><code>blurActiveElement(page: Page): Promise&lt;boolean&gt;</code></p>
 <table>
