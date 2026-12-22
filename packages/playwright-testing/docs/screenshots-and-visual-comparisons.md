@@ -12,9 +12,10 @@ The helper:
 2. loads lazy frames and images, waits for visible images to decode, and waits
    for fonts;
 3. settles video frames for capture and restores playback afterward;
-4. applies requested real interaction states;
-5. performs a soft screenshot assertion with a minimum 10-second timeout; and
-6. runs accessibility scans before cleaning up temporary browser state.
+4. runs an optional `beforeScreenshot` callback;
+5. applies requested real interaction states;
+6. performs a soft screenshot assertion with a minimum 10-second timeout; and
+7. runs accessibility scans before cleaning up temporary browser state.
 
 ## Capture one page or element
 
@@ -46,6 +47,8 @@ Standard `toHaveScreenshot()` options are supported, plus:
 
 | Field | Default | Purpose |
 | --- | --- | --- |
+| `name` | `undefined` | Screenshot file name (or path segments), passed to `toHaveScreenshot()`. |
+| `beforeScreenshot` | `undefined` | `async (page) => void` to run after the readiness waits, before capture. It can click and hover: the hover shield is lifted while it runs. |
 | `clipLocator` | `undefined` | Derive an integer CSS-pixel page clip from a locator after readiness and scrolling. |
 | `blur` | `true` | Blur the current active element before settling. |
 | `clearHover` | `true` | Clear stray pointer state before settling. |
@@ -62,6 +65,43 @@ Lower-level helpers such as `waitForAllImages()`, `waitForFrames()`,
 `waitForFonts()`, `waitForVideos()`, `blurActiveElement()`, and `clearHover()`
 are also exported when a custom capture flow needs individual stages. See
 [Page readiness and browser state](page-readiness.md) for their API reference.
+
+## Write a custom visual spec
+
+A spec that takes more than one screenshot per test, or needs its own setup,
+can still call `takeAccessibleScreenshot()` for each capture. Give each capture
+a `name`: without one, Playwright numbers screenshots per test, and the
+accessibility scan's snapshot assertions share that counter, so the same
+screenshot can get a different number in an `--update-snapshots` run.
+
+Use `beforeScreenshot` for settling only your project knows about. It runs
+after the frame, image, font, and video waits, so web fonts have loaded, and
+before scrolling, interaction states, and capture:
+
+```typescript
+import { test } from '@playwright/test';
+import { takeAccessibleScreenshot } from '@lullabot/playwright-testing';
+
+const viewports = {
+  desktop: { width: 1280, height: 800 },
+  mobile: { width: 390, height: 844 },
+};
+
+test('home page', async ({ page }, testInfo) => {
+  for (const [viewport, size] of Object.entries(viewports)) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+
+    await takeAccessibleScreenshot(page, testInfo, {
+      name: `home-${viewport}.png`,
+      fullPage: true,
+      // A table widget sized its columns before web fonts loaded.
+      beforeScreenshot: (page) =>
+        page.evaluate(() => window.resizeTables?.()),
+    });
+  }
+});
+```
 
 ## Locator-derived page clips
 
@@ -295,6 +335,22 @@ visualPages.describe((testCase, group) => {
 
 A fully custom function bypasses automatic masks and interaction/pseudo-state
 handling unless it delegates to the default function.
+
+Generated tests are registered with `@playwright/test`'s own `test`. To use a
+`test` extended with fixtures, such as one that sets up data for each test,
+pass it as the third argument:
+
+```typescript
+import { defineVisualDiffConfig } from '@lullabot/playwright-testing';
+import { test } from './fixtures';
+
+export const visualPages = defineVisualDiffConfig(config, undefined, test);
+```
+
+The second argument is an optional `VisualDiffPreset`, whose
+`screenshotOptions` (an object, or a function that receives the page, test
+info, test case, group, and config) set screenshot
+defaults for every generated test, such as a `beforeScreenshot` callback.
 
 Commit generated snapshots or store them using a snapshot service. Regenerate
 with Playwright's `--update-snapshots` flag; framework adapters may provide
