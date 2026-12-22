@@ -24,6 +24,7 @@
     "test:unit": "vitest run",
     "test:autofocus": "npm run test:autofocus --workspace=@lullabot/playwright-testing && npm run test:autofocus:drupal",
     "test:autofocus:drupal": "playwright test --config tests/webkit-autofocus/playwright.config.ts",
+    "test:a11y-checks": "npm run test:a11y-checks --workspace=@lullabot/playwright-testing",
     "test:bats": "bats test/",
     "docs:dev": "uvx --with-requirements docs/requirements.txt mkdocs@1.6.1 serve",
     "docs:build": "uvx --with-requirements docs/requirements.txt mkdocs@1.6.1 build --strict",
@@ -71,7 +72,7 @@
   },
   "dependencies": {
     "@lullabot/playwright-testing": "2.0.1",
-    "@axe-core/playwright": "^4.8.5",
+    "@axe-core/playwright": "^4.14.0",
     "@types/node": "^26.0.0",
     "shell-quote": "^1.8.3"
   },
